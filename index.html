@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
 <title>昆希剪髮線上預約</title>
 <style>
 :root{--p:#6b5b99;--p2:#efeaf7;--ink:#3b3446;--muted:#8a8296;--line:#e3dded;--bg:#faf8fc;--ok:#2e8b57;--warn:#b5651d}
@@ -127,6 +128,8 @@ main{padding-bottom:190px}
 .td-row .top{display:flex;justify-content:space-between;gap:8px}
 .td-row small{display:block;color:var(--muted);font-size:13px}
 .td-row .seg{margin-top:10px}
+.td-row .seg.ext{margin-top:6px}.td-row .seg.ext .btn{padding:6px;font-size:14px;border-color:var(--p2);color:var(--p)}
+.td-row small.old{display:block;margin-top:4px;color:#8a5a00;background:#fff3e6;border-radius:6px;padding:2px 8px;font-size:12px}
 .td-row .btn.ok.on{background:var(--ok);border-color:var(--ok);color:#fff}
 .td-row .btn.ns.on{background:#c0392b;border-color:#c0392b;color:#fff}
 .td-row .btn.ok{border-color:var(--ok);color:var(--ok)}.td-row .btn.ns{border-color:#c0392b;color:#c0392b}
@@ -222,9 +225,11 @@ function promo(date) {
 const DYE_HAIR = { DYE_S: '短', DYE_M: '中', DYE_L: '長' };   // 染髮品項本身就是髮長，自動帶入不再問
 function autoHair() { const d = (state.codes || []).find(c => DYE_HAIR[c]); return d ? DYE_HAIR[d] : ''; }
 function hairNow() { return autoHair() || (state.form && state.form.hair) || (C.customer && !C.isOwner && C.customer.hair) || ''; }   // 店長帳號不帶入自己的髮長（多半是幫客人約）
+let PRICE_SUB = '';   // v5.8 結帳用：這筆預約的送出時間（11/30 前預約 12 月服務＝舊價）
+function promoBy(d, sub) { const r = (C.promo.range || '').split('~'); return !!(sub && C.promo.end && sub <= C.promo.end && r.length > 1 && d >= r[0].trim() && d <= r[1].trim()); }
 function rowsAt(code, date) {
   const d = date || C.today;
-  const eff = promo(d) ? C.today : d;
+  const eff = PRICE_SUB ? (promoBy(d, PRICE_SUB) ? PRICE_SUB.slice(0, 10) : d) : promo(d) ? C.today : d;
   const list = C.prices.filter(x => x.code === code && x.since <= eff);
   if (!list.length) return [];
   const since = list.map(x => x.since).sort().pop();
@@ -922,20 +927,24 @@ async function renderToday() {
   drawToday();
 }
 /* v5.4 結帳：價格計算（和預約頁同一套價目；一般洗髮遇護髮／活動不算） */
-function ckSum(codes, adds, hair, n) {
-  const d = TD.date, wf = washFree(codes);
+function ckSum(codes, adds, hair, n, sub) {
+  const d = TD.date, wf = washFree(codes), keepSub = PRICE_SUB; if (sub !== undefined) PRICE_SUB = sub || '';
+  try {
   let t = 0, from = false;
   codes.forEach(c => { if (wf && c === 'WASH_N') return; const p = priceOf(c, d, hair || ''); t += p.price; from = from || p.from; });
   let at = adds.reduce((s, a) => s + addPrice(a, d), 0);
   const pk = pkgOver(codes, adds, d);
   if (pk) { t = pk.price; from = pk.from; at = adds.filter(a => !pk.p.addons.includes(a)).reduce((s, a) => s + addPrice(a, d), 0); }
   return { t: (t + at) * (n || 1), from };
+  } finally { PRICE_SUB = keepSub; }
 }
 const ckName = c => svc(c) ? label(svc(c)) : c;
 const ckAddName = a => add(a) ? add(a).name : a;
 /* 和原預約比：多做／少做了什麼 */
 function ckDiff(r) {
   if (r.paid === null) return '';
+  PRICE_SUB = r.walkin ? '' : (r.submit || '');
+  try {
   const pc = r.paidCodes, pa = r.paidAdds, d = TD.date, hair = r.hair || '';
   const plus = pc.filter(c => !r.codes.includes(c)).map(c => ckName(c) + ' +$' + priceOf(c, d, hair).price.toLocaleString())
     .concat(pa.filter(a => !r.adds.includes(a)).map(a => ckAddName(a) + ' +$' + addPrice(a, d).toLocaleString()));
@@ -945,6 +954,7 @@ function ckDiff(r) {
   if (minus.length && (pc.length || pa.length)) out.push('沒做：' + minus.join('、'));
   if (r.payNote) out.push('備註：' + r.payNote);
   return out.join('<br>');
+  } finally { PRICE_SUB = ''; }
 }
 /* v5.5 儲存後提示：已同步雲端＋今日實收合計 */
 const tdRev = () => TD.list.filter(r => r.result !== '爽約').reduce((s, r) => s + (r.total || 0), 0);
@@ -962,21 +972,24 @@ function drawToday() {
     const changed = r.paid !== null && (r.paid !== r.est || ckDiff(r));
     const price = r.walkin ? '$' + (r.total || 0).toLocaleString()
       : changed ? '<small style="display:inline;text-decoration:line-through">$' + r.est.toLocaleString() + '</small> → $' + (r.paid || 0).toLocaleString() : '$' + (r.total || 0).toLocaleString();
+    const oldTag = !r.walkin && r.promo && C && C.prices ? '<small class="old">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）新價 $' + ckSum(r.codes, r.adds, r.hair, r.people, '').t.toLocaleString() + '，今天收舊價</small>' : '';
     const items = r.walkin ? (r.paidCodes.map(ckName).concat(r.paidAdds.map(a => '加購' + ckAddName(a))).join('、') || r.items) : r.items;
     const diff = r.walkin ? (r.payNote ? '備註：' + esc(r.payNote) : '') : esc(ckDiff(r)).replace(/&lt;br&gt;/g, '<br>');
     return '<div class="td-row' + (r.result || r.walkin ? '' : ' todo') + (r.walkin ? ' walk' : '') + '"><div class="top"><span><b>' + esc(r.time + '–' + r.end) + '</b> ' +
       (r.walkin ? '<span class="tag wk">🚶 現場</span> ' : '') + esc(r.name) + (r.proxy && !r.walkin ? ' ☎️' : '') +
-      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + price + '</span></div>' +
+      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + (r.walkin ? '' : '<small style="display:block;text-align:right">應收</small>') + price + '</span></div>' + oldTag +
       (r.walkin ? '<div class="seg"><button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button></div>'
         : '<div class="seg"><button class="btn ok' + (r.result === '完成' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="完成">✅ 完成</button>' +
           '<button class="btn ns' + (r.result === '爽約' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="爽約">❌ 爽約</button>' +
-          '<button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button></div>') + '</div>';
+          '<button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button></div>' +
+          (r.result ? '' : '<div class="seg ext"><button class="btn" data-ext="' + esc(r.id) + '" data-d="30">＋30分</button><button class="btn" data-ext="' + esc(r.id) + '" data-d="-30">－30分</button></div>')) + '</div>';
   }).join('');
   h += '<button class="btn" id="td-re" style="width:100%;margin-top:8px">↻ 重新整理</button>';
   $('#app').innerHTML = h;
   $('#td-re').onclick = () => { $('#app').innerHTML = '<p class="muted">載入中…</p>'; renderToday(); };
   $('#td-walk').onclick = () => ckOpen(null);
   document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckOpen(TD.list.find(x => x.id === b.dataset.ck)));
+  document.querySelectorAll('[data-ext]').forEach(b => b.onclick = () => extTime(TD.list.find(x => x.id === b.dataset.ext), +b.dataset.d));
   document.querySelectorAll('[data-mk]').forEach(b => b.onclick = async () => {
     const r = TD.list.find(x => x.id === b.dataset.mk), old = r.result;
     const want = old === b.dataset.r ? '' : b.dataset.r;   // 點已標記的＝改回未處理
@@ -985,6 +998,15 @@ function drawToday() {
     try { const o = await api('mark', { id: r.id, result: want }); if (o.row) Object.assign(r, o.row); drawToday(); synced('✅ 已記錄'); }
     catch (e) { r.result = old; drawToday(); showErr(e); }
   });
+}
+/* v5.8 店長加減服務時間（每次 30 分；撞到下一筆預約直接擋） */
+const md2 = s => s ? Number(String(s).slice(5, 7)) + '/' + Number(String(s).slice(8, 10)) : '';
+async function extTime(r, d, force) {
+  try {
+    const o = await api('extend', { id: r.id, delta: d, force: !!force });
+    if (o.ask) { if (await askBox('<b>' + esc(o.ask) + '</b>', '照樣延長', '返回')) return extTime(r, d, true); return; }
+    Object.assign(r, o.row); drawToday(); toast('⏱ ' + r.name + ' 改到 ' + r.time + '–' + r.end + '\n日曆和可約空檔已同步');
+  } catch (e) { infoBox('⚠️ 無法' + (d > 0 ? '加時' : '減時'), esc(e.message || e)); }
 }
 /* v5.4 結帳／現場客 編輯視窗：r＝今日清單的一筆；null＝新增現場客 */
 function ckOpen(r) {
@@ -1009,7 +1031,8 @@ function ckOpen(r) {
   const close = () => m.remove();
   m.onclick = e => { if (e.target === m) close(); };
   const needH = () => st.codes.some(c => rowsAt(c, TD.date).some(x => x.hair));
-  const sum = () => ckSum(st.codes, st.adds, st.hair, st.n);
+  const sub = r && !r.walkin ? (r.submit || '') : '';
+  const sum = () => ckSum(st.codes, st.adds, st.hair, st.n, sub);
   let form = { name: '', phone: '', time: nowR, note: r ? r.payNote : '', thanks: true, paid: r && r.paid !== null ? r.paid : null };
   const keep = () => {   // 畫面重畫前先記住輸入中的內容
     const g = id => box.querySelector('#' + id);
@@ -1020,11 +1043,12 @@ function ckOpen(r) {
     if (g('ck-thx')) form.thanks = g('ck-thx').checked;
     if (g('ck-paid')) form.paid = g('ck-paid').value === '' ? null : +g('ck-paid').value;
   };
-  const draw = () => {
+  const draw = () => { PRICE_SUB = sub; try { draw0(); } finally { PRICE_SUB = ''; } };
+  const draw0 = () => {
     const s = sum();
     if (!st.touched) form.paid = s.t;
     let h = '<b style="font-size:17px">' + (isNew ? '＋ 現場客' : (walk ? '🚶 現場客 ' : '✏️ 結帳 ') + esc(r.name + '｜' + r.time)) + '</b>';
-    if (r && !walk) h += '<p class="muted" style="margin:6px 0">原預約：' + esc(r.items) + '　$' + r.est.toLocaleString() + '</p>';
+    if (r && !walk) h += '<p class="muted" style="margin:6px 0">原預約：' + esc(r.items) + '　$' + r.est.toLocaleString() + (r.promo ? '　<span class="tag">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）</span>' : '') + '</p>';
     if (isNew) {
       h += '<label>姓名 <small class="muted">（可空白，記「散客」）</small></label><input type="text" id="ck-name" value="' + esc(form.name) + '">' +
         '<label>電話 <small class="muted">（選填；有綁 LINE 的客人可以傳感謝卡）</small></label><input type="tel" id="ck-phone" value="' + esc(form.phone) + '">' +
