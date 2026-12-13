@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- v5.8.1 店長預約清單應收＋舊價 -->
 <!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
 <title>昆希剪髮線上預約</title>
 <style>
@@ -128,6 +129,7 @@ main{padding-bottom:190px}
 .td-row .top{display:flex;justify-content:space-between;gap:8px}
 .td-row small{display:block;color:var(--muted);font-size:13px}
 .td-row .seg{margin-top:10px}
+small.amt{color:#333!important}small.amt b{font-size:15px}small.oldt{display:inline-block!important;margin-top:3px;color:#8a5a00!important;background:#fff3e6;border-radius:6px;padding:1px 8px;font-size:12px}
 .td-row .seg.ext{margin-top:6px}.td-row .seg.ext .btn{padding:6px;font-size:14px;border-color:var(--p2);color:var(--p)}
 .td-row small.old{display:block;margin-top:4px;color:#8a5a00;background:#fff3e6;border-radius:6px;padding:2px 8px;font-size:12px}
 .td-row .btn.ok.on{background:var(--ok);border-color:var(--ok);color:#fff}
@@ -844,7 +846,9 @@ function m2hm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m
 function hrs(m) { const h = Math.floor(m / 60), r = m % 60; return (h ? h + ' 小時' : '') + (r ? (h ? ' ' : '') + r + ' 分' : ''); }
 function ownerRow(r) {
   return '<div class="row"><span>' + r.time + (r.status === '待確認' ? '<span class="tag">待確認</span>' : '') +
-    '<small>' + (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' + esc(r.items) + '</small></span>' +
+    '<small>' + (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' + esc(r.items) + '</small>' +
+    '<small class="amt">應收 <b>$' + (Number(String(r.total || 0).replace(/[^\d]/g, '')) || 0).toLocaleString() + '</b></small>' +
+    (r.promo ? '<small class="oldt">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）' + (r.newTotal ? '新價 $' + Number(r.newTotal).toLocaleString() + '，收舊價' : '') + '</small>' : '') + '</span>' +
     '<button class="btn" data-act="' + r.id + '">取消／改期</button></div>';
 }
 function ownerList(list) {
@@ -871,7 +875,7 @@ function ownerList(list) {
     const sum = rs.reduce((s, r) => s + (Number(String(r.total || 0).replace(/[^\d]/g, '')) || 0), 0);
     const wd = W.charAt(new Date(d + 'T00:00:00').getDay());
     h += '<div class="daycard"><div class="dayhd"><div class="t"><b>' + d.slice(5).replace('-', '/') + '（' + wd + '）' + (d === td ? ' 今天' : '') + '</b>' +
-      '<span class="n">' + rs.length + ' 筆 · 預估 $' + sum.toLocaleString() + '</span></div>' +
+      '<span class="n">' + rs.length + ' 筆 · 預估應收 $' + sum.toLocaleString() + '</span></div>' +
       '<div class="g">' + (freeMin ? '可約空檔 共 ' + hrs(freeMin) : '已無可約空檔') + '</div></div>' +
       '<div class="daybd">' + items.map(x => x.html).join('') + '</div></div>';
   });
@@ -1006,7 +1010,7 @@ async function extTime(r, d, force) {
     const o = await api('extend', { id: r.id, delta: d, force: !!force });
     if (o.ask) { if (await askBox('<b>' + esc(o.ask) + '</b>', '照樣延長', '返回')) return extTime(r, d, true); return; }
     Object.assign(r, o.row); drawToday(); toast('⏱ ' + r.name + ' 改到 ' + r.time + '–' + r.end + '\n日曆和可約空檔已同步');
-  } catch (e) { infoBox('⚠️ 無法' + (d > 0 ? '加時' : '減時'), esc(e.message || e)); }
+  } catch (e) { infoBox('⚠️ 無法' + (d > 0 ? '加時' : '減時'), esc(e.message || e).replace(/\n/g, '<br>')); }
 }
 /* v5.4 結帳／現場客 編輯視窗：r＝今日清單的一筆；null＝新增現場客 */
 function ckOpen(r) {
