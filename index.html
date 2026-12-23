@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- v6.1 2026-12-23 集點兌換、實收確認、現場客選客人、QR 綁定、我的預約 ±30 分 -->
 <!-- v5.8.1 店長預約清單應收＋舊價 -->
 <!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
 <title>昆希剪髮線上預約</title>
@@ -143,6 +144,15 @@ small.amt{color:#333!important}small.amt b{font-size:15px}small.oldt{display:inl
 .ck-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .ck-chip{background:var(--p2);border-radius:16px;padding:5px 10px;font-size:14px}
 .ck-chip small{color:var(--p)}.ck-chip b{margin-left:6px;color:var(--muted);cursor:pointer;padding:0 2px}
+.rdh{font-weight:700;color:var(--p);font-size:14px;margin:12px 0 0}.rdh small{font-weight:400;color:var(--muted);margin-left:8px}
+.bigm{font-size:56px;font-weight:700;color:var(--p);line-height:1.2}.bigt{width:100%;font-size:17px;margin:10px 0;border-collapse:collapse}.bigt td{padding:6px 0;text-align:left;border-bottom:1px solid var(--line)}.bigt td+td{text-align:right}
+.cut{display:block;background:#fff3e6;color:#a4550f;border-radius:7px;padding:4px 9px;font-size:13px;margin-top:7px;font-weight:600}
+.tag.pt{background:var(--p2);color:#4B3470;margin-left:2px}.btn.rd.on,.td-row .seg.ext .btn.rd.on{background:var(--p);border-color:var(--p);color:#fff}.done .card .btn{margin-top:6px}
+.modal .seg .btn{width:auto}.modal .box input[type=text]{margin:0}
+.cures{border-radius:8px;overflow:hidden}.curow{border:1px solid var(--line);border-top:0;padding:10px 12px;cursor:pointer;background:#fff}.curow small,.cusel small{display:block;color:var(--muted);font-size:12px}
+.cusel{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--p);background:#fcfaff;border-radius:8px;padding:8px 12px}.modal .box .cusel .btn,.cusel .btn{width:auto;margin:0;padding:6px 12px;font-size:14px;flex:none}
+.pth{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:7px 2px;font-size:14px}.pth small{color:var(--muted);margin-left:8px}
+.mine .row.own{display:block}.mine .row.own .seg{margin-top:8px}.mine .row.own .seg .btn{padding:7px 2px;font-size:14px;white-space:nowrap}
 .toast{white-space:pre-line;position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#3b3446;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;max-width:90vw;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 </style>
 </head>
@@ -703,15 +713,20 @@ function renderForm() {
   let h = '<button class="btn" id="back">← 改時間</button><h2>填寫資料</h2>';
   if (C.isOwner) h += '<label class="switch"><input type="checkbox" id="proxy"' + (px ? ' checked' : '') + '><span><b>代客預約（電話）</b><br><small class="muted">預設打勾＝幫客人預約；幫自己預約請取消勾選。客人用 LINE 預約過的話，系統會用 LINE 通知他</small></span></label>';
   h += '<div class="card">';
+  const pk = px ? (state.pk = state.pk || { kind: 'old', c: null }) : null, showN = !px || pk.kind !== 'old', showP = !px || pk.kind === 'new' || (pk.kind === 'old' && pk.c && !pk.c.key);
+  if (px) h += '<label style="margin-top:0">客人</label><div class="seg">' + [['old', '老客人'], ['new', '新客人'], ['none', '不記點']].map(a => '<button class="btn' + (pk.kind === a[0] ? ' on' : '') + '" data-pk="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+    (pk.kind === 'old' ? '<div id="pk-c" style="margin-top:8px"></div>' : '') + (pk.kind === 'none' ? '<p class="muted" style="font-size:13px;margin:6px 0 0">散客或卡時段用：不記點、不用電話</p>' : '');
   const R = px ? '' : ' <span class="req">＊</span>';   // 客人必填紅字；店長代約都不必填
-  h += '<label>' + (px ? '客人姓名' : '姓名（幫家人預約請填被服務者）') + ' <span class="req">＊</span></label><input type="text" id="name" value="' + v('name') + '">';
-  h += '<label>' + (px ? '客人電話' : '手機') + R + '</label><input type="tel" id="phone" inputmode="' + (px ? 'tel' : 'numeric') + '" maxlength="' + (px ? 20 : 12) + '" placeholder="' + (px ? '09xxxxxxxx 或 +86…' : '09xxxxxxxx') + '" value="' + v('phone') + '">';
-  h += '<label>生日（年/月/日）' + R + '</label><input type="date" id="birthday" min="1920-01-01" max="' + C.today + '" value="' + esc(toISODate(f.birthday != null ? f.birthday : (c.birthday || ''))) + '">';
-  if (px || !c.returning) h += '<label>是否來過昆希剪髮？' + R + '</label><div class="seg"><button class="btn' + (f.isNew === false ? ' on' : '') + '" data-new="0">來過</button><button class="btn' + (f.isNew === true ? ' on' : '') + '" data-new="1">第一次</button></div>';
+  if (showN) h += '<label>' + (px ? '客人姓名' : '姓名（幫家人預約請填被服務者）') + ' <span class="req">＊</span></label><input type="text" id="name" value="' + v('name') + '">';
+  if (showP) h += '<label>' + (px ? '客人電話 <small class="muted">（可只填末 4 碼）</small> <span class="req">＊</span>' : '手機' + R) + '</label><input type="tel" id="phone" inputmode="' + (px ? 'tel' : 'numeric') + '" maxlength="' + (px ? 20 : 12) + '" placeholder="' + (px ? '09xxxxxxxx 或 +86…' : '09xxxxxxxx') + '" value="' + v('phone') + '">';
+  if (!px || pk.kind === 'new') h += '<label>生日（年/月/日）' + R + '</label><input type="date" id="birthday" min="1920-01-01" max="' + C.today + '" value="' + esc(toISODate(f.birthday != null ? f.birthday : (c.birthday || ''))) + '">';
+  if (px ? pk.kind === 'new' : !c.returning) h += '<label>是否來過昆希剪髮？' + R + '</label><div class="seg"><button class="btn' + (f.isNew === false ? ' on' : '') + '" data-new="0">來過</button><button class="btn' + (f.isNew === true ? ' on' : '') + '" data-new="1">第一次</button></div>';
   if (state.codes.includes('HOME')) h += '<label>到府地址</label><input type="text" id="address" value="' + esc(f.address || '') + '">';
   h += '</div>';
   h += '<div class="card"><b>' + state.date + ' ' + state.time + '</b>' + (state.people > 1 ? '｜' + state.people + ' 位' : '') + '<br>' + state.codes.map(x => esc(nm(svc(x)))).concat(state.addons.map(a => '加購' + esc(add(a).name))).join('、') + (state.note ? '<br><small class="muted">備註：' + esc(state.note) + '</small>' : '') + '</div>';
   $('#app').innerHTML = h;
+  document.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { state.form = read(); state.pk = { kind: b.dataset.pk, c: null }; renderForm(); });
+  if ($('#pk-c')) custPicker($('#pk-c'), pk.c, c => { state.form = Object.assign(read(), { phone: '' }); pk.c = c; renderForm(); });
   $('#back').onclick = () => { state.form = read(); state.step = 'time'; renderTime(); };
   document.querySelectorAll('[data-new]').forEach(el => el.onclick = () => { state.form = Object.assign(read(), { isNew: el.dataset.new === '1' }); renderForm(); });
   ['name', 'phone', 'birthday', 'address'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('input', () => { el.classList.remove('bad'); const n = el.nextElementSibling; if (n && n.classList.contains('ferr')) n.remove(); }); });
@@ -721,7 +736,7 @@ function renderForm() {
 }
 function read() {
   const g = id => ($('#' + id) || {}).value;
-  return Object.assign({}, state.form, { name: g('name'), phone: state.proxy && /^\s*\+/.test(g('phone') || '') ? '+' + (g('phone') || '').replace(/\D/g, '') : (g('phone') || '').replace(/\D/g, ''), birthday: g('birthday'), hair: $('#hair') ? g('hair') : ((state.form || {}).hair || hairNow()), address: g('address'), note: state.note });
+  return Object.assign({}, state.form, { name: state.proxy && state.pk && state.pk.kind === 'old' ? (state.pk.c || {}).name || '' : g('name'), phone: state.proxy && state.pk && state.pk.kind === 'old' && !$('#phone') ? (state.pk.c || {}).phone || '' : state.proxy && /^\s*\+/.test(g('phone') || '') ? '+' + (g('phone') || '').replace(/\D/g, '') : (g('phone') || '').replace(/\D/g, ''), birthday: $('#birthday') ? g('birthday') : '', hair: $('#hair') ? g('hair') : ((state.form || {}).hair || hairNow()), address: g('address'), note: state.note });
 }
 /* 送出前確認視窗；服務前 N 小時內（不能線上取消／改期）加紅色提醒，要勾「我了解」才能送出 */
 const WD = '日一二三四五六';
@@ -762,10 +777,12 @@ function checkForm(f) {
   document.querySelectorAll('.ferr').forEach(e => e.remove()); document.querySelectorAll('.bad').forEach(e => e.classList.remove('bad'));
   const errs = [];
   const mark = (el, msg) => { if (!el) return; if (el.tagName === 'INPUT' || el.tagName === 'SELECT') el.classList.add('bad'); const d = document.createElement('div'); d.className = 'ferr'; d.textContent = '⚠️ ' + msg; el.insertAdjacentElement('afterend', d); errs.push(el); };
-  if (!String(f.name || '').trim()) mark($('#name'), state.proxy ? '請填寫客人姓名' : '請填寫姓名');
+  if (!String(f.name || '').trim()) mark($('#name') || $('#pk-c'), state.proxy ? ($('#name') ? '請填寫客人姓名' : '請選擇客人；找不到請改選「新客人」') : '請填寫姓名');
   const px = state.proxy;
-  if (!f.phone) { if (!px) mark($('#phone'), '請填寫手機'); }
-  else if (px ? !/^(09\d{8}|0\d{7,9}|\+\d{7,15})$/.test(f.phone) : !/^09\d{8}$/.test(f.phone)) mark($('#phone'), px ? '電話格式不對：台灣手機 09 開頭 10 碼，國外請用 + 國碼' : '手機格式請填 09 開頭共 10 碼（目前 ' + f.phone.length + ' 碼）');
+  const bnd = px && state.pk && state.pk.c && state.pk.c.bound;
+  if (bnd || (px && !$('#phone') && !f.phone)) {}
+  else if (!f.phone) { mark($('#phone'), px ? '請填寫電話，可只填末 4 碼' : '請填寫手機'); }
+  else if (px ? !/^(09\d{8}|0\d{7,9}|\+\d{7,15}|\d{4})$/.test(f.phone) : !/^09\d{8}$/.test(f.phone)) mark($('#phone'), px ? '電話格式不對：台灣手機 09 開頭 10 碼（或只填末 4 碼），國外請用 + 國碼' : '手機格式請填 09 開頭共 10 碼（目前 ' + f.phone.length + ' 碼）');
   if (!px && !f.birthday) mark($('#birthday'), '請填寫生日');
   if (!px && $('#hair') && !f.hair) mark($('#hair'), '請選擇髮長');
   if (!px && !C.customer.returning && f.isNew == null && $('[data-new]')) mark($('[data-new]').parentNode, '請選擇是否來過昆希剪髮');
@@ -781,7 +798,7 @@ async function submit() {
   if (!(await confirmBook(false))) return;
   $('#next').disabled = true; $('#next').textContent = '送出中…';
   try {
-    const o = await api('book', { date: state.date, time: state.time, codes: state.codes, addons: state.addons, form: state.form, proxy: state.proxy, people: state.people });
+    const o = await api('book', { date: state.date, time: state.time, codes: state.codes, addons: state.addons, form: state.form, proxy: state.proxy, people: state.people, uid: state.proxy && state.pk && state.pk.c && state.pk.c.bound ? state.pk.c.key : '', noPts: !!(state.proxy && state.pk && state.pk.kind === 'none') });
     if (!state.proxy) { try { if (liff.isInClient()) await liff.sendMessages([{ type: 'text', text: '預約完成 #' + o.booking.id }]); } catch (e) {} }
     renderDone(o.booking);
   } catch (e) { showErr(e); $('#next').disabled = false; $('#next').textContent = label; }
@@ -802,17 +819,18 @@ function renderDone(b) {
   $('#bar').classList.add('hide');
   const pending = b.status === '待確認';
   const title = b.rescheduled ? '改期成功' : b.proxy ? '已代客預約' : (pending ? '已送出，待店家確認' : '預約成功');
-  state.resched = null; state.proxy = null; state.people = 1; state.note = '';
+  state.resched = null; state.proxy = null; state.pk = null; CU = null; state.people = 1; state.note = '';
   const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('昆希剪髮預約') +
     '&dates=' + b.date.replace(/-/g, '') + 'T' + b.time.replace(':', '') + '00/' + b.date.replace(/-/g, '') + 'T' + b.end.replace(':', '') + '00&ctz=Asia/Taipei&details=' + encodeURIComponent(b.items.join('、') + '\n編號 ' + b.id);
   $('#app').innerHTML = '<div class="done"><div class="big">' + (pending ? '⏳' : '✅') + '</div><h2>' + title + '</h2>' +
     '<p><b>' + b.date + ' ' + b.time + '–' + b.end + '</b>' + (b.people > 1 ? '｜' + b.people + ' 位' : '') + '</p><p>' + b.items.map(esc).join('<br>') + '</p><p class="price">預估 $' + b.total.toLocaleString() + (b.from ? ' 起' : '') + '</p>' +
     (b.promo ? '<p class="note">🎁 已享 11/30 前預約原價優惠</p>' : '') +
     (b.byOwner ? (b.notified ? '<p class="muted">已用 LINE 通知客人新時間</p>' : '<p class="muted">這位客人沒有綁定 LINE，請自行聯絡</p>') : b.proxy ? (b.notified ? '<p class="muted">已寫入日曆，並用 LINE 通知客人</p>' : '<p class="muted">已寫入日曆。這位客人沒有綁定 LINE，請自行聯絡</p>') : pending ? '<p class="muted">店家確認後會用 LINE 通知你</p>' : (liff.isInClient() ? '<p class="muted">確認訊息已傳到聊天室</p>' : '<p class="muted">店家已收到通知 ✅<br>這次是在 LINE 以外開啟，聊天室不會出現確認訊息，建議截圖保存。加入昆希剪髮 LINE 好友，服務前一天會收到提醒。</p>')) +
-    (b.proxy && b.bindUrl ? '<div class="card" style="text-align:left"><b>傳綁定連結給客人</b><p class="muted">客人點開後，這筆預約和之後的提醒都會傳到他的 LINE。連結由你傳送，不會用到官方帳號訊息數。</p><button class="btn" id="bshare">用 LINE 傳給客人</button> <button class="btn" id="bcopy">複製連結</button></div>' : '') +
+    (b.proxy && b.bindUrl ? '<div class="card" style="text-align:left"><b>傳綁定連結給客人</b><p class="muted">客人點開後，這筆預約和之後的提醒都會傳到他的 LINE。連結由你傳送，不會用到官方帳號訊息數。</p><button class="btn" id="bshare">用 LINE 傳給客人</button> <button class="btn" id="bcopy">複製連結</button> <button class="btn" id="bqr">QR code</button></div>' : '') +
     (b.proxy ? '' : '<p><button class="btn" id="ics">📅 加入手機行事曆</button> <button class="btn" id="cal">Google 日曆</button><br><small class="muted">iPhone、安卓都能用「加入手機行事曆」；Google 日曆需登入 Google 帳號</small></p>') + '<p><button class="btn primary" id="close">完成</button></p></div>';
   const bmsg = b.bindUrl ? '昆希剪髮已幫你預約 ' + b.date + ' ' + b.time + '，點這個連結就能在 LINE 收到預約提醒、自己查看或改期：\n' + b.bindUrl : '';
   if ($('#bshare')) $('#bshare').onclick = () => liff.openWindow({ url: 'https://line.me/R/share?text=' + encodeURIComponent(bmsg), external: false });
+  if ($('#bqr')) $('#bqr').onclick = () => qrShow('', b.bindUrl, 0);
   if ($('#bcopy')) $('#bcopy').onclick = async () => { try { await navigator.clipboard.writeText(bmsg); $('#bcopy').textContent = '已複製 ✓'; } catch (e) { prompt('複製這段文字', bmsg); } };
   const icsUrl = API + '?ics=1&d=' + b.date + '&t=' + b.time + '&e=' + b.end + '&id=' + encodeURIComponent(b.id) + '&items=' + encodeURIComponent(b.items.join('、'));
   if ($('#ics')) $('#ics').onclick = () => liff.openWindow({ url: icsUrl, external: true });
@@ -845,11 +863,13 @@ function hm2m(t) { const p = String(t || '').split(':'); return (+p[0]) * 60 + (
 function m2hm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); }
 function hrs(m) { const h = Math.floor(m / 60), r = m % 60; return (h ? h + ' 小時' : '') + (r ? (h ? ' ' : '') + r + ' 分' : ''); }
 function ownerRow(r) {
-  return '<div class="row"><span>' + r.time + (r.status === '待確認' ? '<span class="tag">待確認</span>' : '') +
+  return '<div class="row own"><span>' + r.time + '–' + (r.end || '') + (r.pt ? ' <span class="tag pt">' + r.pt.bal + ' 點</span>' : '') + (r.status === '待確認' ? '<span class="tag">待確認</span>' : '') +
     '<small>' + (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' + esc(r.items) + '</small>' +
     '<small class="amt">應收 <b>$' + (Number(String(r.total || 0).replace(/[^\d]/g, '')) || 0).toLocaleString() + '</b></small>' +
-    (r.promo ? '<small class="oldt">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）' + (r.newTotal ? '新價 $' + Number(r.newTotal).toLocaleString() + '，收舊價' : '') + '</small>' : '') + '</span>' +
-    '<button class="btn" data-act="' + r.id + '">取消／改期</button></div>';
+    (r.promo ? '<small class="oldt">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）' + (r.newTotal ? '新價 $' + Number(r.newTotal).toLocaleString() + '，收舊價' : '') + '</small>' : '') + (r.rd && r.rd.code ? '<span class="cut">' + esc(r.rd.text) + '</span>' : '') + '</span>' +
+    '<div class="seg">' + (r.pt ? '<button class="btn rd' + (r.rd.code ? ' on' : '') + '" data-mrd="' + r.id + '">🎁 ' + rdShort(r.rd.code) + '</button>' : '') +
+    (r.status === '已預約' ? '<button class="btn" data-mext="' + r.id + '" data-d="30">＋30分</button><button class="btn" data-mext="' + r.id + '" data-d="-30">－30分</button>' : '') +
+    '<button class="btn" data-act="' + r.id + '">取消／改期</button></div></div>';
 }
 function ownerList(list) {
   const OPEN = 600, CLOSE = 1140, LUNCH = [780, 840], EVE = [1110, 1140], W = '日一二三四五六';
@@ -894,6 +914,11 @@ async function loadMine() {
       '<small>' + (o.isOwner ? (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' : '') + esc(r.items) + '</small></span>' +
       (r.cancellable ? '<button class="btn" data-act="' + r.id + '">取消／改期</button>' : '<small class="muted">' + C.settings.cancelHours + ' 小時內請傳訊息</small>') + '</div>').join('');
     el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => chooser(o.list.find(r => r.id === b.dataset.act)));
+    if (o.isOwner) {   // v6.1 每一天都能兌換、±30 分
+      const upd = (r, w) => { Object.assign(r, { end: w.end, total: w.total, rd: w.rd, pt: w.pt }); const y = window.scrollY; _mineP = Promise.resolve(o); _mineAt = Date.now(); if (C && C.avail) C.avail.got = 0; loadMine().then(() => window.scrollTo(0, y)); };
+      el.querySelectorAll('[data-mrd]').forEach(b => b.onclick = () => { const r = o.list.find(x => x.id === b.dataset.mrd); rdRow(r, r.addons, w => upd(r, w)); });
+      el.querySelectorAll('[data-mext]').forEach(b => b.onclick = () => { const r = o.list.find(x => x.id === b.dataset.mext); extTime(r, +b.dataset.d, false, w => upd(r, w)); });
+    }
   } catch (e) {}
 }
 
@@ -915,6 +940,113 @@ function chooser(r) {
       renderCancelled(o.booking);
     } catch (e) { showErr(e); }
   };
+}
+
+/* ===== v6.1 集點：兌換、選客人、QR 綁定、客人點數 ===== */
+const RDF = {
+  '折100': { need: 20, cost: 20, off: 100, t: '當次折 100', s: '折 100' }, '修眉': { need: 20, cost: 20, add: 'BROW', t: '修眉' }, '瞬間護髮': { need: 20, cost: 20, add: 'QTR', t: '瞬間護髮' },
+  '美髮小禮': { need: 20, cost: 0, t: '美髮小禮' }, '髮油': { need: 50, cost: 50, t: '絲光髮油乙瓶', s: '髮油' }, '折300': { need: 50, cost: 50, off: 300, t: '任一服務折 300', s: '折 300' },
+  '壽星-修眉': { bd: 1, add: 'BROW', t: '修眉', s: '壽星禮' }, '壽星-瞬間護髮': { bd: 1, add: 'QTR', t: '瞬間護髮', s: '壽星禮' },
+  '壽星-頭皮去角質': { bd: 1, big: 1, add: 'EXFO', t: '頭皮去角質', s: '壽星禮' }, '壽星-染燙前保養': { bd: 1, big: 1, add: 'PRE', t: '染燙前保養', s: '壽星禮' }
+};
+const ptLive = n => (TD && TD.date >= '2027-01-01' && TD.date <= '2027-12-31') || /^測試/.test(n || '');   // 集點期間（測試姓名不限）
+const NT = n => '$' + Number(n || 0).toLocaleString('en-US');
+const rdShort = c => RDF[c] ? (RDF[c].s || RDF[c].t) : '兌換';
+/** 兌換後金額：base 原價、adds 目前加購 */
+function rdCalc(code, adds, base) {
+  const d = RDF[code]; if (!d) return { off: 0, due: base, text: '' };
+  const inc = !!d.add && adds.includes(d.add), off = Math.min(base, d.off || (inc ? add(d.add).price : 0)), due = base - off, k = d.bd ? '壽星禮' : '集點禮';
+  const text = d.off ? '應收 ' + due.toLocaleString('en-US') + '（原價 ' + base.toLocaleString('en-US') + '－點數折 ' + off + '）' : d.add ? (inc ? '應收 ' + due.toLocaleString('en-US') + '（原價 ' + base.toLocaleString('en-US') + '）｜' : '') + d.t + ' 0 元（' + k + '）' : '送' + d.t + (d.cost ? '（扣 ' + d.cost + ' 點）' : '（不扣點）');
+  return { off, due, text, inc };
+}
+function sheetBox(html) {
+  const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div class="box sheet">' + html + '</div>'; document.body.appendChild(m);
+  return { m, $: q => m.querySelector(q), all: q => m.querySelectorAll(q), close: () => m.remove() };
+}
+/** 選兌換品項 → 大字金額給客人看；回傳代碼、''＝不兌換、null＝沒改 */
+function rdPick(name, pt, base, adds, cur) {
+  return new Promise(res => {
+    let sel = cur || '';
+    const x = sheetBox(''), end = v => { x.close(); res(v); };
+    x.m.onclick = e => { if (e.target === x.m) end(null); };
+    const why = c => { const d = RDF[c]; if (d.bd) return pt.bdWhy; if (d.need === 20 && pt.gift) return '這張卡已領過美髮小禮'; return pt.bal < d.need ? '還差 ' + (d.need - pt.bal) + ' 點' : ''; };
+    const opt = (c, small) => '<div class="opt' + (sel === c ? ' sel' : '') + (why(c) ? ' dis' : '') + '" data-c="' + c + '"><span class="dot"></span><span class="t">' + RDF[c].t + (small ? '<small>' + small + '</small>' : '') + '</span></div>';
+    const hd = (t, c) => '<p class="rdh">' + t + (why(c) ? '<small>' + esc(why(c)) + '</small>' : '') + '</p>';
+    const bd = base >= 2000 ? ['壽星-頭皮去角質', '壽星-染燙前保養'] : ['壽星-瞬間護髮', '壽星-修眉'];
+    const list = () => {
+      x.$('.box').innerHTML = '<b style="font-size:17px">' + esc(name) + '｜可用 ' + pt.bal + ' 點</b>' +
+        hd('20 點獎勵（扣 20 點）', '修眉') + opt('修眉') + opt('瞬間護髮') + opt('折100') + hd('或換小禮（不扣點，繼續集 50 點）', '美髮小禮') + opt('美髮小禮', '贈品不挑款') +
+        hd('50 點獎勵（扣 50 點）', '髮油') + opt('髮油') + opt('折300') + hd('壽星禮' + (base >= 2000 ? '（當次滿 2000）' : ''), bd[0]) + bd.map(c => opt(c)).join('') +
+        '<div class="seg" style="margin-top:12px"><button class="btn" id="rd-no">不兌換</button><button class="btn primary" id="rd-go"' + (sel ? '' : ' disabled') + '>下一步</button></div>';
+      x.all('[data-c]').forEach(o => o.onclick = () => { if (why(o.dataset.c)) return; sel = o.dataset.c; const y = x.$('.box').scrollTop; list(); x.$('.box').scrollTop = y; });
+      x.$('#rd-no').onclick = () => end(cur ? '' : null);
+      x.$('#rd-go').onclick = big;
+    };
+    const big = () => {
+      const d = RDF[sel], k = rdCalc(sel, adds, base);
+      x.$('.box').innerHTML = '<div style="text-align:center"><b style="font-size:18px">' + esc(name) + '，本次使用' + (d.bd ? '壽星禮' : '點數兌換') + '</b><table class="bigt"><tr><td>原價</td><td>' + NT(base) + '</td></tr><tr><td>' + d.t + (d.cost ? '（扣 ' + d.cost + ' 點）' : '') + '</td><td>' + (k.off ? '－' + NT(k.off) : '贈送 $0') + '</td></tr></table><b>實收</b><div class="bigm">' + NT(k.due) + '</div></div>' +
+        '<div class="seg"><button class="btn" id="rd-b">返回修改</button><button class="btn primary" id="rd-ok">確認使用</button></div>';
+      x.$('#rd-b').onclick = list; x.$('#rd-ok').onclick = () => end(sel);
+    };
+    list();
+  });
+}
+/** 今日清單／我的預約共用：選兌換並存檔 */
+async function rdRow(r, adds, after) {
+  if (!r.pt) { infoBox('不能兌換', '這筆是散客、不記點，或服務日期不在 2027/1/1–12/31'); return; }
+  const c = await rdPick(r.name, r.pt, r.rd.base, adds, r.rd.code); if (c === null || c === r.rd.code) return;
+  try { const o = await api('redeem', { id: r.id, code: c }); _mineP = null; CU = null; after(o.row); toast(c ? '🎁 已選 ' + rdShort(c) + '，實收 ' + NT(o.row.total) + '\n按「完成」才會扣點' : '已取消兌換，實收 ' + NT(o.row.total)); }
+  catch (e) { infoBox('⚠️ 無法兌換', esc(e.message || e)); }
+}
+/** 按「完成」先確認實收金額：回傳 ok／edit／'' */
+function payConfirm(r) {
+  return new Promise(res => {
+    const p = Math.round(r.total / 100), x = sheetBox('<div style="text-align:center"><b style="font-size:18px">' + esc(r.name) + '｜實收金額對嗎？</b><div class="bigm">' + NT(r.total) + '</div>' +
+      (r.rd && r.rd.code ? '<div class="cut">' + esc(r.rd.text) + '</div>' : '') + (r.pt ? '<p class="muted">' + (r.pt.bound ? '會送出感謝卡＋集點卡（＋' + p + ' 點）' : '記 ' + p + ' 點，完成後請客人掃 QR code 綁定') + '</p>' : '') +
+      '</div><div class="seg"><button class="btn" data-v="edit">改金額</button><button class="btn primary" data-v="ok">對，完成</button></div>');
+    const end = v => { x.close(); res(v); };
+    x.m.onclick = e => { if (e.target === x.m) end(''); }; x.all('[data-v]').forEach(b => b.onclick = () => end(b.dataset.v));
+  });
+}
+/** 綁定 QR code（客人用 LINE 掃） */
+function loadQr() { return window.qrcode ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+async function qrShow(name, url, pts) {
+  const x = sheetBox('<div style="text-align:center"><b style="font-size:18px">' + esc(name) + (pts ? '，獲得 ' + pts + ' 點' : '，綁定 LINE') + '</b><p class="muted" style="margin:4px 0 10px">用 LINE 掃描，點數就會存進你的集點卡</p><div id="qr" class="muted">QR code 產生中…</div><p class="muted" style="font-size:12px">沒掃也沒關係，點數會先保留，之後綁定自動補上</p></div><div class="seg"><button class="btn" id="qr-c">複製連結</button><button class="btn primary" id="qr-x">完成</button></div>');
+  x.$('#qr-x').onclick = x.close;
+  const msg = '昆希剪髮集點：點這個連結綁定 LINE，點數就會存進你的集點卡\n' + url;
+  x.$('#qr-c').onclick = async () => { try { await navigator.clipboard.writeText(msg); x.$('#qr-c').textContent = '已複製 ✓'; } catch (e) { prompt('複製這段文字', msg); } };
+  try { await loadQr(); const q = window.qrcode(0, 'M'); q.addData(url); q.make(); x.$('#qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 8, scalable: true }); const g = x.$('#qr svg'); g.style.cssText = 'width:240px;height:240px;background:#fff'; }
+  catch (e) { x.$('#qr').textContent = 'QR code 載入失敗，請用「複製連結」傳給客人'; }
+}
+/* 客人名單（店長） */
+let CU = null;
+async function custList(force) { if (!CU || force) CU = (await api('customers')).list; return CU; }
+function custFind(q) { q = String(q || '').trim().toLowerCase(); if (!q || !CU) return []; return CU.filter(c => c.name.toLowerCase().includes(q) || (/^\d+$/.test(q) && String(c.phone).replace(/\D/g, '').includes(q))).sort((a, b) => b.bound - a.bound || b.bal - a.bal).slice(0, 8); }
+const custHtml = c => esc(c.name) + ' ' + (c.key ? '<span class="tag pt">' + c.bal + ' 點</span>' : '') + '<small>' + (c.bound ? '已綁 LINE' : '未綁定') + (c.last4 ? '・末碼 ' + esc(c.last4) : '・沒有電話') + '</small>';
+/** 搜尋框：el 放的位置，pick(c) 選到的客人 */
+function custPicker(el, cur, pick) {
+  if (cur) { el.innerHTML = '<div class="cusel"><span>' + custHtml(cur) + '</span><button class="btn" type="button">換人</button></div>'; el.querySelector('button').onclick = () => pick(null); return; }
+  el.innerHTML = '<input type="text" placeholder="🔍 輸入姓名或電話末 4 碼"><div class="cures"></div>';
+  const i = el.querySelector('input'), out = el.querySelector('.cures');
+  const show = () => { const L = custFind(i.value); out.innerHTML = !CU ? '<p class="muted">名單載入中…</p>' : L.length ? L.map((c, n) => '<div class="curow" data-n="' + n + '">' + custHtml(c) + '</div>').join('') : i.value ? '<p class="muted">找不到，請改選「新客人」</p>' : ''; out.querySelectorAll('[data-n]').forEach(b => b.onclick = () => pick(L[+b.dataset.n])); };
+  i.oninput = show; if (!CU) { show(); custList().then(show).catch(e => { out.textContent = e.message || e; }); }
+}
+/* 客人點數：查詢、補點、綁定 QR */
+async function ptOpen() {
+  const x = sheetBox(''); x.m.onclick = e => { if (e.target === x.m) x.close(); };
+  const home = () => { x.$('.box').innerHTML = '<b style="font-size:17px">客人點數</b><div id="pt-s" style="margin-top:10px"></div><button class="btn" id="pt-x">關閉</button>'; x.$('#pt-x').onclick = x.close; custPicker(x.$('#pt-s'), null, c => c && show(c)); };
+  const show = async (c, body) => {
+    if (!c.key) { infoBox('無法記點', '這位客人沒有電話，也沒有綁定 LINE。下次用現場客或代約填電話，就能開始記點。'); return; }
+    let o; try { o = await api('points', Object.assign({ op: 'hist', key: c.key, name: c.name }, body || {})); } catch (e) { infoBox('⚠️ 無法處理', esc(e.message || e)); return; }
+    if (body) { CU = null; toast('✅ 已調整，目前 ' + o.bal + ' 點'); }
+    x.$('.box').innerHTML = '<b style="font-size:17px">' + esc(c.name) + '｜' + o.bal + ' 點</b><p class="muted" style="margin:2px 0 8px">' + (c.bound ? '已綁 LINE' : '待綁定') + (o.gift ? '・已領美髮小禮' : '') + '</p>' +
+      (o.rows.length ? o.rows.map(r => '<div class="pth"><span>' + esc(r.d.slice(5).replace('-', '/')) + ' ' + esc(r.t) + (r.n ? '｜' + esc(r.n) : '') + (r.paid ? '<small>實收 ' + NT(r.paid) + '</small>' : '') + '</span><b>' + (r.p > 0 ? '+' : '') + r.p + '</b></div>').join('') : '<p class="muted">還沒有紀錄</p>') +
+      '<label>補點（扣點填負數）</label><div class="seg"><input type="text" id="pt-n" inputmode="text" placeholder="例如 4 或 -4" style="flex:1"><input type="text" id="pt-m" placeholder="原因（選填）" style="flex:2"></div><button class="btn primary" id="pt-a">送出補點</button>' +
+      (o.bindUrl ? '<button class="btn" id="pt-q">顯示綁定 QR code</button>' : '') + '<button class="btn" id="pt-b">← 找其他客人</button>';
+    x.$('#pt-b').onclick = home; if (x.$('#pt-q')) x.$('#pt-q').onclick = () => qrShow(c.name, o.bindUrl, o.bal);
+    x.$('#pt-a').onclick = async () => { const n = parseInt(x.$('#pt-n').value, 10); if (!n) { infoBox('請填點數', '例如 4；要扣點就填 -4'); return; } if (await askBox('<b>' + esc(c.name) + (n > 0 ? ' 補 ' : ' 扣 ') + Math.abs(n) + ' 點？</b>', '確定', '返回')) show(c, { op: 'adj', delta: n, note: x.$('#pt-m').value }); };
+  };
+  home();
 }
 
 /* v5.3 今日清單（只有店長看得到；後端用 LINE 身分驗證） */
@@ -969,58 +1101,63 @@ function drawToday() {
   const rev = L.filter(r => r.result !== '爽約').reduce((s, r) => s + (r.total || 0), 0);
   let h = '<div class="td-head"><b>今天的客人 ' + Number(TD.date.slice(5, 7)) + '/' + Number(TD.date.slice(8, 10)) + '（' + WK[new Date(TD.date + 'T12:00:00Z').getUTCDay()] + '）</b>' +
     '<div class="big">已處理 ' + done + '／' + appt.length + (walk ? '　<small style="font-size:14px">🚶 現場 ' + walk + ' 位</small>' : '') + '</div>今日實收合計（扣掉爽約）<b>$' + rev.toLocaleString() + '</b>' +
-    '<p class="muted" style="margin:6px 0 0;font-size:13px">沒按的，21:00 後自動記為完成，只有爽約要處理。已標記的再點一次可以改回來。</p></div>';
-  h += '<button class="btn primary" id="td-walk" style="width:100%;margin-bottom:10px">＋ 現場客</button>';
+    '<p class="muted" style="margin:6px 0 0;font-size:13px">沒按的，23:55 自動記為完成（卡片隔天 10:00 送），只有爽約要處理。已標記的再點一次可以改回來。</p></div>';
+  h += '<div class="seg" style="margin-bottom:10px"><button class="btn primary" id="td-walk" style="flex:2">＋ 現場客</button><button class="btn" id="td-pts">客人點數</button></div>';
   if (!L.length) h += '<p class="muted">今天沒有預約</p>';
   h += L.map(r => {
     const changed = r.paid !== null && (r.paid !== r.est || ckDiff(r));
-    const price = r.walkin ? '$' + (r.total || 0).toLocaleString()
+    const rd = r.rd && r.rd.code ? r.rd : null;
+    const price = r.walkin || rd ? '$' + (r.total || 0).toLocaleString()
       : changed ? '<small style="display:inline;text-decoration:line-through">$' + r.est.toLocaleString() + '</small> → $' + (r.paid || 0).toLocaleString() : '$' + (r.total || 0).toLocaleString();
     const oldTag = !r.walkin && r.promo && C && C.prices ? '<small class="old">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）新價 $' + ckSum(r.codes, r.adds, r.hair, r.people, '').t.toLocaleString() + '，今天收舊價</small>' : '';
     const items = r.walkin ? (r.paidCodes.map(ckName).concat(r.paidAdds.map(a => '加購' + ckAddName(a))).join('、') || r.items) : r.items;
     const diff = r.walkin ? (r.payNote ? '備註：' + esc(r.payNote) : '') : esc(ckDiff(r)).replace(/&lt;br&gt;/g, '<br>');
     return '<div class="td-row' + (r.result || r.walkin ? '' : ' todo') + (r.walkin ? ' walk' : '') + '"><div class="top"><span><b>' + esc(r.time + '–' + r.end) + '</b> ' +
-      (r.walkin ? '<span class="tag wk">🚶 現場</span> ' : '') + esc(r.name) + (r.proxy && !r.walkin ? ' ☎️' : '') +
-      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + (r.walkin ? '' : '<small style="display:block;text-align:right">應收</small>') + price + '</span></div>' + oldTag +
-      (r.walkin ? '<div class="seg"><button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button></div>'
+      (r.walkin ? '<span class="tag wk">🚶 現場</span> ' : '') + esc(r.name) + (r.proxy && !r.walkin ? ' ☎️' : '') + (r.pt ? ' <span class="tag pt">' + (r.result || r.walkin ? r.pt.now : r.pt.bal) + ' 點</span>' + (r.pt.bdWhy ? '' : '<span class="tag pt">🎂 壽星</span>') : '') +
+      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + (r.walkin ? '' : '<small style="display:block;text-align:right">應收</small>') + price + '</span></div>' + (rd ? '<span class="cut">' + esc(rd.text) + '</span>' : '') + oldTag +
+      (r.walkin ? '<div class="seg"><button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button>' + (r.pt ? '<button class="btn rd' + (rd ? ' on' : '') + '" data-rd="' + esc(r.id) + '">🎁 ' + rdShort(rd && rd.code) + '</button>' : '') + '</div>'
         : '<div class="seg"><button class="btn ok' + (r.result === '完成' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="完成">✅ 完成</button>' +
           '<button class="btn ns' + (r.result === '爽約' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="爽約">❌ 爽約</button>' +
           '<button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button></div>' +
-          (r.result ? '' : '<div class="seg ext"><button class="btn" data-ext="' + esc(r.id) + '" data-d="30">＋30分</button><button class="btn" data-ext="' + esc(r.id) + '" data-d="-30">－30分</button></div>')) + '</div>';
+          (r.result && !r.pt ? '' : '<div class="seg ext">' + (r.pt ? '<button class="btn rd' + (rd ? ' on' : '') + '" data-rd="' + esc(r.id) + '">🎁 ' + rdShort(rd && rd.code) + '</button>' : '') + (r.result ? '' : '<button class="btn" data-ext="' + esc(r.id) + '" data-d="30">＋30分</button><button class="btn" data-ext="' + esc(r.id) + '" data-d="-30">－30分</button>') + '</div>')) + '</div>';
   }).join('');
   h += '<button class="btn" id="td-re" style="width:100%;margin-top:8px">↻ 重新整理</button>';
   $('#app').innerHTML = h;
   $('#td-re').onclick = () => { $('#app').innerHTML = '<p class="muted">載入中…</p>'; renderToday(); };
   $('#td-walk').onclick = () => ckOpen(null);
+  $('#td-pts').onclick = ptOpen;
+  document.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { const r = TD.list.find(x => x.id === b.dataset.rd); rdRow(r, r.paid !== null && (r.paidCodes.length || r.paidAdds.length) ? r.paidAdds : r.adds, w => { Object.assign(r, w); drawToday(); }); });
   document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckOpen(TD.list.find(x => x.id === b.dataset.ck)));
   document.querySelectorAll('[data-ext]').forEach(b => b.onclick = () => extTime(TD.list.find(x => x.id === b.dataset.ext), +b.dataset.d));
   document.querySelectorAll('[data-mk]').forEach(b => b.onclick = async () => {
     const r = TD.list.find(x => x.id === b.dataset.mk), old = r.result;
     const want = old === b.dataset.r ? '' : b.dataset.r;   // 點已標記的＝改回未處理
     if (want === '爽約' && !(await askBox('<b>確定記為爽約？</b><br><small class="muted">' + esc(r.time + ' ' + r.name + '｜' + r.items) + '</small><p class="note">會接到原本的爽約三階段處理</p>', '記為爽約', '返回'))) return;
+    if (want === '完成') { const v = await payConfirm(r); if (v === 'edit') return ckOpen(r, () => document.querySelector('[data-mk="' + r.id + '"][data-r="完成"]').click()); if (v !== 'ok') return; }
     r.result = want; drawToday();
-    try { const o = await api('mark', { id: r.id, result: want }); if (o.row) Object.assign(r, o.row); drawToday(); synced('✅ 已記錄'); }
+    try { const o = await api('mark', { id: r.id, result: want }); if (o.row) Object.assign(r, o.row); CU = null; drawToday(); synced('✅ 已記錄' + (/10:00/.test(o.msg || '') ? '，卡片 10:00 送出' : '')); if (o.bindUrl) qrShow(r.name, o.bindUrl, Math.round(r.total / 100)); }
     catch (e) { r.result = old; drawToday(); showErr(e); }
   });
 }
 /* v5.8 店長加減服務時間（每次 30 分；撞到下一筆預約直接擋） */
 const md2 = s => s ? Number(String(s).slice(5, 7)) + '/' + Number(String(s).slice(8, 10)) : '';
-async function extTime(r, d, force) {
+async function extTime(r, d, force, after) {
   try {
     const o = await api('extend', { id: r.id, delta: d, force: !!force });
-    if (o.ask) { if (await askBox('<b>' + esc(o.ask) + '</b>', '照樣延長', '返回')) return extTime(r, d, true); return; }
-    Object.assign(r, o.row); drawToday(); toast('⏱ ' + r.name + ' 改到 ' + r.time + '–' + r.end + '\n日曆和可約空檔已同步');
+    if (o.ask) { if (await askBox('<b>' + esc(o.ask) + '</b>', '照樣延長', '返回')) return extTime(r, d, true, after); return; }
+    _mineP = null; if (after) after(o.row); else { Object.assign(r, o.row); drawToday(); } toast('⏱ ' + r.name + ' 改到 ' + r.time + '–' + o.row.end + '\n日曆和可約空檔已同步');
   } catch (e) { infoBox('⚠️ 無法' + (d > 0 ? '加時' : '減時'), esc(e.message || e).replace(/\n/g, '<br>')); }
 }
 /* v5.4 結帳／現場客 編輯視窗：r＝今日清單的一筆；null＝新增現場客 */
-function ckOpen(r) {
+function ckOpen(r, after) {
   if (!C || !C.services) { showErr('價目還沒載入，請按「↻ 重新整理」再試'); return; }
   const isNew = !r, walk = isNew || r.walkin;
   const st = {
     codes: r ? (r.paid !== null ? r.paidCodes : r.codes).slice() : [],
     adds: r ? (r.paid !== null ? r.paidAdds : r.adds).slice() : [],
-    hair: r ? r.hair || '' : '', touched: !!(r && r.paid !== null), n: r ? r.people || 1 : 1
+    hair: r ? r.hair || '' : '', touched: !!(r && r.paid !== null), n: r ? r.people || 1 : 1, rd: r && r.rd ? r.rd.code : ''
   };
+  if (isNew && !CU) custList().catch(() => {});
   const ym = TD.date.slice(0, 7);
   const svcs = C.services.filter(s => s.cat === '活動' ? !!(evt(s.code) && evt(s.code).month === ym) : !s.hidden);
   const okAdds = new Set(); C.services.forEach(s => (s.addons || []).forEach(a => okAdds.add(a)));
@@ -1037,7 +1174,7 @@ function ckOpen(r) {
   const needH = () => st.codes.some(c => rowsAt(c, TD.date).some(x => x.hair));
   const sub = r && !r.walkin ? (r.submit || '') : '';
   const sum = () => ckSum(st.codes, st.adds, st.hair, st.n, sub);
-  let form = { name: '', phone: '', time: nowR, note: r ? r.payNote : '', thanks: true, paid: r && r.paid !== null ? r.paid : null };
+  let form = { kind: 'old', c: null, name: '', phone: '', time: nowR, note: r ? r.payNote : '', thanks: true, paid: r && r.paid !== null ? r.paid : null };
   const keep = () => {   // 畫面重畫前先記住輸入中的內容
     const g = id => box.querySelector('#' + id);
     if (g('ck-name')) form.name = g('ck-name').value;
@@ -1047,15 +1184,19 @@ function ckOpen(r) {
     if (g('ck-thx')) form.thanks = g('ck-thx').checked;
     if (g('ck-paid')) form.paid = g('ck-paid').value === '' ? null : +g('ck-paid').value;
   };
+  const CKB = () => form.kind === 'walk' ? '完成（散客，不記點）' : !ptLive(form.c ? form.c.name : form.name) ? '完成' : form.c && form.c.bound ? '完成，送出感謝卡＋集點卡' : '完成，記 ' + Math.round((form.paid || 0) / 100) + ' 點';
   const draw = () => { PRICE_SUB = sub; try { draw0(); } finally { PRICE_SUB = ''; } };
   const draw0 = () => {
     const s = sum();
-    if (!st.touched) form.paid = s.t;
+    const k = rdCalc(st.rd, st.adds, s.t); if (!st.touched) form.paid = k.due;
     let h = '<b style="font-size:17px">' + (isNew ? '＋ 現場客' : (walk ? '🚶 現場客 ' : '✏️ 結帳 ') + esc(r.name + '｜' + r.time)) + '</b>';
     if (r && !walk) h += '<p class="muted" style="margin:6px 0">原預約：' + esc(r.items) + '　$' + r.est.toLocaleString() + (r.promo ? '　<span class="tag">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）</span>' : '') + '</p>';
     if (isNew) {
-      h += '<label>姓名 <small class="muted">（可空白，記「散客」）</small></label><input type="text" id="ck-name" value="' + esc(form.name) + '">' +
-        '<label>電話 <small class="muted">（選填；有綁 LINE 的客人可以傳感謝卡）</small></label><input type="tel" id="ck-phone" value="' + esc(form.phone) + '">' +
+      const needPh = form.kind === 'new' || (form.c && !form.c.key);
+      h += '<label>客人</label><div class="seg">' + [['old', '老客人'], ['new', '新客人'], ['walk', '散客']].map(a => '<button class="btn' + (form.kind === a[0] ? ' on' : '') + '" data-kind="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+        (form.kind === 'old' ? '<div id="ck-cust" style="margin-top:8px"></div>' : '') + (form.kind === 'walk' ? '<p class="muted" style="margin:6px 0 0;font-size:13px">散客不記點、不傳卡</p>' : '') +
+        (form.kind === 'new' ? '<label>姓名</label><input type="text" id="ck-name" value="' + esc(form.name) + '">' : '') +
+        (needPh ? '<label>電話 <small class="muted">（可只填末 4 碼）</small></label><input type="tel" id="ck-phone" value="' + esc(form.phone) + '">' : '') +
         '<label>開始時間</label><input type="time" id="ck-time" value="' + esc(form.time) + '" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:16px">' +
         '<p class="muted" style="font-size:12px;margin:4px 0 0">現在或稍後的時間會鎖住線上預約那一段；已經過去的時間（事後補登）不鎖</p>';
     }
@@ -1067,40 +1208,49 @@ function ckOpen(r) {
     h += '<select id="ck-addadd" style="margin-top:6px"><option value="">＋ 加購</option>' + adds.filter(a => !st.adds.includes(a.code)).map(a => '<option value="' + esc(a.code) + '">' + esc(a.name) + '　$' + addPrice(a.code, TD.date).toLocaleString() + '</option>').join('') + '</select>';
     if (needH()) h += '<label>髮長</label><div class="seg">' + ['短', '中', '長'].map(x => '<button class="btn' + (st.hair === x ? ' on' : '') + '" data-ckh="' + x + '">' + x + '</button>').join('') + '</div>' + (st.hair ? '' : '<p class="note">沒選髮長先用最低價計算</p>');
     if (st.cwNote) h += '<p class="muted" style="margin:8px 0 0">ⓘ ' + esc(st.cwNote) + '</p>';
+    const pt = isNew ? (form.c && form.c.key && ptLive(form.c.name) ? form.c : null) : r.pt;
+    if (isNew && pt) h += '<button class="btn rd' + (st.rd ? ' on' : '') + '" id="ck-rd">🎁 ' + rdShort(st.rd) + '（可用 ' + pt.bal + ' 點）</button>';
+    if (st.rd) h += '<span class="cut">' + esc(k.text) + '</span>';
     h += '<p style="margin:12px 0 0">系統計算 <b class="price">$' + s.t.toLocaleString() + (s.from ? ' 起' : '') + '</b>' + (st.n > 1 ? '<small class="muted">（' + st.n + ' 人）</small>' : '') + '</p>';
     h += '<label>實收金額 <small class="muted">（折扣、抹零可以直接改）</small></label><input type="tel" inputmode="numeric" id="ck-paid" value="' + (form.paid === null ? '' : form.paid) + '">' +
-      (st.touched && form.paid !== s.t ? '<p class="muted" style="font-size:12px;margin:4px 0 0">已手動改金額（系統計算 $' + s.t.toLocaleString() + '）<a href="#" id="ck-auto">改回系統計算</a></p>' : '');
+      (st.touched && form.paid !== k.due ? '<p class="muted" style="font-size:12px;margin:4px 0 0">已手動改金額（系統計算 $' + k.due.toLocaleString() + '）<a href="#" id="ck-auto">改回系統計算</a></p>' : '');
     h += '<label>備註 <small class="muted">（選填，例如：熟客抹零）</small></label><input type="text" id="ck-note" value="' + esc(form.note || '') + '">';
-    if (isNew) h += '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ck-thx"' + (form.thanks ? ' checked' : '') + ' style="width:18px;height:18px;accent-color:var(--p)"> 傳感謝卡（電話有綁 LINE 才會傳）</label>';
-    h += '<button class="btn primary" id="ck-save">' + (isNew ? '登記現場客（記為已完成）' : '儲存實收') + '</button>';
+    h += '<button class="btn primary" id="ck-save">' + (isNew ? CKB() : '儲存實收') + '</button>';
     if (r && r.paid !== null && !walk) h += '<button class="btn" id="ck-reset">清除結帳（回到原預約金額）</button>';
     if (r && walk) h += '<button class="btn" id="ck-del" style="border-color:#c0392b;color:#c0392b">🗑 刪除這筆現場客（按錯時）</button>';
     h += '<button class="btn" id="ck-no" style="border-color:var(--line);color:var(--muted)">取消</button>';
     box.innerHTML = h;
     const q = id => box.querySelector('#' + id);
+    box.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { keep(); form.kind = b.dataset.kind; form.c = null; st.rd = ''; draw(); });
+    if (q('ck-cust')) custPicker(q('ck-cust'), form.c, c => { keep(); form.c = c; st.rd = ''; form.phone = ''; draw(); });
+    if (q('ck-rd')) q('ck-rd').onclick = async () => { keep(); if (!s.t) { alertBox('請先選服務，再選兌換'); return; } const c = await rdPick(form.c.name, form.c, s.t, st.adds, st.rd); if (c === null) return; st.rd = c; st.touched = false; draw(); };
     box.querySelectorAll('[data-rmc]').forEach(b => b.onclick = () => { keep(); st.cwNote = ''; st.codes = st.codes.filter(c => c !== b.dataset.rmc); draw(); });
     box.querySelectorAll('[data-rma]').forEach(b => b.onclick = () => { keep(); st.adds = st.adds.filter(a => a !== b.dataset.rma); draw(); });
     box.querySelectorAll('[data-ckh]').forEach(b => b.onclick = () => { keep(); st.hair = st.hair === b.dataset.ckh ? '' : b.dataset.ckh; draw(); });
     q('ck-addsvc').onchange = e => { keep(); if (e.target.value) { st.codes.push(e.target.value); const cw = cwMerge(st.codes); st.cwNote = cw ? cw.note : ''; if (cw) st.codes = cw.codes; } draw(); };
     q('ck-addadd').onchange = e => { keep(); if (e.target.value) st.adds.push(e.target.value); draw(); };
-    q('ck-paid').oninput = () => { st.touched = true; };
+    q('ck-paid').oninput = () => { st.touched = true; if (isNew) { form.paid = +q('ck-paid').value || 0; q('ck-save').textContent = CKB(); } };
     if (q('ck-auto')) q('ck-auto').onclick = e => { e.preventDefault(); keep(); st.touched = false; draw(); };
     q('ck-no').onclick = close;
     q('ck-save').onclick = async () => {
       keep();
       if (isNew && !st.codes.length && !st.adds.length) { alertBox('請至少選一個服務'); return; }
+      if (isNew && form.kind === 'old' && !form.c) { alertBox('請先選客人；找不到就改選「新客人」，不記點選「散客」'); return; }
+      if (isNew && form.kind === 'new' && !form.name.trim()) { alertBox('請填姓名'); return; }
+      if (isNew && (form.kind === 'new' || (form.c && !form.c.key)) && !/^(09\d{8}|0\d{7,9}|\d{4})$/.test(form.phone.replace(/\D/g, ''))) { alertBox('請填電話：09 開頭 10 碼，或只填末 4 碼'); return; }
       if (form.paid === null || isNaN(form.paid) || form.paid < 0) { alertBox('請填實收金額'); return; }
       const btn = q('ck-save'); btn.disabled = true; btn.textContent = '儲存中…';
       try {
         if (isNew) {
-          const o = await api('walkin', { name: form.name, phone: form.phone, time: form.time, codes: st.codes, adds: st.adds, hair: st.hair, paid: form.paid, note: form.note, thanks: form.thanks });
-          TD.list.push(o.row); close(); drawToday();
-          synced('✅ 已登記現場客' + (o.locked ? '，已鎖住線上預約這段時間' : '') + (o.thanks ? '，已傳感謝卡 💜' : form.thanks && form.phone && !o.hasLine ? '（這支電話沒有綁 LINE，沒傳感謝卡）' : ''));
+          const c = form.c, wk = form.kind === 'walk';
+          const o = await api('walkin', { name: wk ? '散客' : c ? c.name : form.name.trim(), phone: wk ? '' : c && c.key ? c.phone : form.phone, uid: c && c.bound ? c.key : '', noPts: wk, isNew: form.kind === 'new', redeem: st.rd, time: form.time, codes: st.codes, adds: st.adds, hair: st.hair, paid: form.paid, note: form.note });
+          TD.list.push(o.row); CU = null; close(); drawToday(); if (o.bindUrl) qrShow(o.row.name, o.bindUrl, Math.round(o.row.total / 100));
+          synced('✅ 已登記現場客' + (o.locked ? '，已鎖住線上預約這段時間' : '') + (o.thanks === 'later' ? '，卡片明天 10:00 送出' : o.thanks ? '，已傳感謝卡 💜' : ''));
         } else {
           const o = await api('checkout', { id: r.id, codes: st.codes, adds: st.adds, paid: form.paid, note: form.note });
-          Object.assign(r, o.row); close(); drawToday(); synced('✅ 已儲存實收 $' + (r.paid || 0).toLocaleString());
+          Object.assign(r, o.row); close(); drawToday(); if (after) after(); else synced('✅ 已儲存實收 $' + (r.paid || 0).toLocaleString());
         }
-      } catch (e) { btn.disabled = false; btn.textContent = isNew ? '登記現場客（記為已完成）' : '儲存實收'; alertBox(e.message || e); }
+      } catch (e) { btn.disabled = false; btn.textContent = isNew ? CKB() : '儲存實收'; alertBox(e.message || e); }
     };
     if (q('ck-reset')) q('ck-reset').onclick = async () => {
       try { const o = await api('checkout', { id: r.id, reset: true }); Object.assign(r, o.row); close(); drawToday(); synced('已清除結帳，回到原預約金額'); } catch (e) { alertBox(e.message || e); }
@@ -1137,7 +1287,8 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'to
     if (untouched) renderPick();
     const bind = new URLSearchParams(location.search).get('bind');
     if (bind) {
-      try { const o = await api('bind', { code: bind }); const d = document.createElement('div'); d.className = 'banner'; d.innerHTML = '✅ 已綁定你的 LINE：' + esc(o.booking.date + ' ' + o.booking.time) + ' 的預約之後會用 LINE 提醒你，也可以在「我的預約」查看'; $('#app').prepend(d); }
+      try { const o = await api('bind', { code: bind }); const d = document.createElement('div'); d.className = 'banner'; d.innerHTML = '✅ 已綁定你的 LINE：' + esc(o.booking.date + ' ' + o.booking.time) + (o.booking.done ? ' 的服務紀錄' + (o.booking.pts != null ? '，目前 ' + o.booking.pts + ' 點 🎁 集點卡已傳到聊天室' : '') : ' 的預約之後會用 LINE 提醒你，也可以在「我的預約」查看'); $('#app').prepend(d);
+        try { const f = await liff.getFriendship(); if (!f.friendFlag) { const a = document.createElement('div'); a.className = 'banner'; a.innerHTML = '還差一步：加入昆希剪髮好友，才收得到集點卡和預約提醒<br><button class="btn primary" style="margin-top:8px">加入好友</button>'; a.querySelector('button').onclick = () => liff.openWindow({ url: 'https://line.me/R/ti/p/@437qafaj', external: false }); $('#app').prepend(a); } } catch (e) {} }
       catch (e) { showErr(e); }
       try { history.replaceState(null, '', location.pathname); } catch (e) {}
     }
