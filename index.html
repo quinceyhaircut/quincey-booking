@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- v6.2 2026-12-23 客人申請補點（立牌）、待補點清單 -->
 <!-- v6.1 2026-12-23 集點兌換、實收確認、現場客選客人、QR 綁定、我的預約 ±30 分 -->
 <!-- v5.8.1 店長預約清單應收＋舊價 -->
 <!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
@@ -178,7 +179,7 @@ function tokenStale() { try { const m = atob(idToken.split('.')[1].replace(/-/g,
 function relogin() {   // 30 秒內只重試一次，避免無限重整
   try { if (+sessionStorage.getItem('rl') > Date.now() - 30000) return false; sessionStorage.setItem('rl', Date.now()); } catch (e) {}
   if (liff.isInClient()) { location.reload(); return true; }
-  try { liff.logout(); } catch (e) {} liff.login({ redirectUri: location.origin + location.pathname + (isTodayPage() ? '?page=today' : '') }); return true;
+  try { liff.logout(); } catch (e) {} liff.login({ redirectUri: location.origin + location.pathname + (isTodayPage() ? '?page=today' : isClaimPage() ? '?page=claim' : '') }); return true;
 }
 async function api(action, data) {
   if (idToken && tokenStale() && relogin()) throw new Error('登入已過期，正在重新登入…');
@@ -1049,6 +1050,57 @@ async function ptOpen() {
   home();
 }
 
+/* ===== v6.2 客人申請補點（立牌 QR code：?page=claim） ===== */
+function isClaimPage() { const q = new URLSearchParams(location.search); return q.get('page') === 'claim' || /page=claim/.test(q.get('liff.state') || ''); }
+async function friendAsk(box) {
+  try { const f = await liff.getFriendship(); if (f.friendFlag) return; const a = document.createElement('div'); a.className = 'banner'; a.innerHTML = '還差一步：加入昆希剪髮好友，才收得到集點卡<br><button class="btn primary" style="margin-top:8px">加入好友</button>'; a.querySelector('button').onclick = () => liff.openWindow({ url: 'https://line.me/R/ti/p/@437qafaj', external: false }); box.prepend(a); } catch (e) {}
+}
+async function renderClaim() {
+  const I = await api('claimInfo'), app = $('#app'), md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
+  const v = { name: I.name, phone: I.phone, date: I.today, paid: '' };
+  const end = (icon, t, s) => { app.innerHTML = '<div class="done"><div style="font-size:52px">' + icon + '</div><h2>' + t + '</h2><p>' + s + '</p><button class="btn primary" id="cl-x">完成</button></div>'; $('#cl-x').onclick = () => { if (liff.isInClient()) liff.closeWindow(); else location.href = location.pathname; }; friendAsk(app); };
+  if (I.today > I.to) { end('💜', '集點活動已結束', '2027 集點到 12/31，謝謝你的支持'); return; }
+  app.innerHTML = '<h2>申請補點</h2><div class="card">' + (I.bal ? '<p style="margin:0 0 6px">目前 <b class="price">' + I.bal + ' 點</b></p>' : '') +
+    (I.wait.length ? '<p class="muted" style="margin:0 0 6px">店家確認中：' + I.wait.map(md).join('、') + '</p>' : '') +
+    '<label style="margin-top:0">姓名 <span class="req">＊</span></label><input type="text" id="cl-n" value="' + esc(v.name) + '">' +
+    '<label>手機 <span class="req">＊</span></label><input type="tel" id="cl-p" inputmode="numeric" placeholder="09 開頭共 10 碼" value="' + esc(v.phone) + '">' +
+    '<label>消費日期 <span class="req">＊</span></label><input type="date" id="cl-d" max="' + I.today + '" value="' + I.today + '">' +
+    '<label>消費金額 <small class="muted">（選填，記得的話請填）</small></label><input type="text" id="cl-m" inputmode="numeric" placeholder="例如 600">' +
+    '<p class="ferr" id="cl-e" style="display:none"></p><button class="btn primary" id="cl-go" style="width:100%;margin-top:14px">送出申請</button></div>' +
+    '<p class="muted" style="font-size:13px">每消費 100 元 1 點（四捨五入），集點期間 2027/1/1–12/31。<br>已經收到集點卡的，點數會自動累積，不用再申請。點數綁定個人 LINE，店家保有修改活動之權益。</p>';
+  friendAsk(app);
+  $('#cl-go').onclick = async () => {
+    const er = $('#cl-e'), b = $('#cl-go'); er.style.display = 'none'; b.disabled = true; b.textContent = '送出中…';
+    try {
+      const o = await api('claim', { name: $('#cl-n').value, phone: $('#cl-p').value, date: $('#cl-d').value, paid: $('#cl-m').value.replace(/[^\d]/g, '') });
+      if (o.done) end('🎁', '這天已經記點了', '已記 ' + o.pts + ' 點，目前共 ' + o.bal + ' 點，不用再申請');
+      else if (o.auto) end('✨', '不用申請', '你這天有預約，服務完成後會自動記點，集點卡會傳到你的 LINE');
+      else end('✅', '已收到申請', '店家確認後，集點卡會傳到你的 LINE<br>店家會盡快處理');
+    } catch (e) { er.textContent = '⚠️ ' + (e.message || e); er.style.display = 'block'; b.disabled = false; b.textContent = '送出申請'; }
+  };
+}
+/* 店長：待補點清單 */
+async function claimOpen() {
+  const x = sheetBox('<p class="muted">載入中…</p>'); x.m.onclick = e => { if (e.target === x.m) shut(); };
+  const shut = () => { x.close(); drawToday(); };
+  const go = async body => { try { const o = await api('claimDo', body); CU = null; TD.claims = o.list.length; toast(body.op === 'no' ? '已婉拒' : '✅ 已補點 ' + o.n + ' 位'); draw(o.list); } catch (e) { infoBox('⚠️ 無法處理', esc(e.message || e)); } };
+  const ask = (c, p0) => {
+    const y = sheetBox('<b style="font-size:17px">' + esc(c.name) + '｜' + esc(c.date.slice(5).replace('-', '/')) + ' 補點</b><label>消費金額</label><input type="text" id="ca-m" inputmode="numeric" placeholder="例如 350" value="' + (c.paid || '') + '"><label>點數</label><input type="text" id="ca-p" inputmode="numeric" value="' + (p0 || '') + '"><div class="seg" style="margin-top:12px"><button class="btn" id="ca-x">返回</button><button class="btn primary" id="ca-ok">補點</button></div>');
+    y.$('#ca-m').oninput = () => { y.$('#ca-p').value = Math.round((+y.$('#ca-m').value || 0) / 100) || ''; }; y.$('#ca-x').onclick = y.close;
+    y.$('#ca-ok').onclick = () => { const p = parseInt(y.$('#ca-p').value, 10); if (!(p >= 1 && p <= 200)) { infoBox('請填點數', '1～200 點'); return; } y.close(); go({ op: 'pts', no: c.no, pts: p }); };
+  };
+  const draw = L => {
+    const s = L.filter(c => c.m && c.m.strong).length;
+    x.$('.box').innerHTML = '<b style="font-size:17px">待補點 ' + L.length + ' 位</b>' + (s ? '<button class="btn primary" id="cm-all" style="margin-bottom:12px">有紀錄的 ' + s + ' 位，全部確認</button>' : '') +
+      (L.length ? L.map((c, i) => { const p = c.paid ? Math.round(c.paid / 100) : 0; return '<div class="td-row"><b>' + esc(c.name) + '</b><small style="display:block" class="muted">' + esc(c.date.slice(5).replace('-', '/')) + '　末碼 ' + esc(c.last4) + '　' + (c.paid === null ? '沒填金額' : '客人填 ' + NT(c.paid)) + '</small>' +
+        (c.m ? '<span class="cut" style="' + (c.m.strong ? 'background:#e8f4ec;color:#2d6b45' : '') + '">' + (c.m.strong ? '✓ 找到紀錄：' : '同名紀錄（沒留電話）：') + esc(c.m.items) + ' ' + NT(c.m.due) + '</span>' : '<span class="cut">找不到紀錄（可能登記成散客）</span>') +
+        '<div class="seg" style="margin-top:8px"><button class="btn" data-c="' + i + '" data-o="no">婉拒</button><button class="btn" data-c="' + i + '" data-o="ask">' + (c.m || p ? '改點數' : '填金額補點') + '</button>' + (c.m ? '<button class="btn primary" data-c="' + i + '" data-o="ok">補 ' + c.m.pts + ' 點</button>' : p ? '<button class="btn primary" data-c="' + i + '" data-o="pts">補 ' + p + ' 點</button>' : '') + '</div></div>'; }).join('') : '<p class="muted">都處理完了 ✨</p>') + '<button class="btn" id="cm-x">關閉</button>';
+    x.$('#cm-x').onclick = shut; if (x.$('#cm-all')) x.$('#cm-all').onclick = e => { e.target.disabled = true; go({ op: 'all' }); };
+    x.all('[data-o]').forEach(b => b.onclick = async () => { const c = L[+b.dataset.c], o = b.dataset.o; if (o === 'ask') return ask(c, c.m ? c.m.pts : 0); if (o === 'no' && !await askBox('<b>婉拒 ' + esc(c.name) + ' 的申請？</b><br>會用 LINE 告訴客人查不到紀錄', '確定婉拒', '返回')) return; b.disabled = true; go(o === 'pts' ? { op: 'pts', no: c.no, pts: Math.round(c.paid / 100) } : { op: o, no: c.no }); });
+  };
+  try { const o = await api('claims'); TD.claims = o.list.length; draw(o.list); } catch (e) { x.$('.box').innerHTML = '<p>' + esc(e.message || e) + '</p>'; }
+}
+
 /* v5.3 今日清單（只有店長看得到；後端用 LINE 身分驗證） */
 const WK = '日一二三四五六';
 function isTodayPage() { const q = new URLSearchParams(location.search); return q.get('page') === 'today' || /page=today/.test(q.get('liff.state') || ''); }
@@ -1102,7 +1154,7 @@ function drawToday() {
   let h = '<div class="td-head"><b>今天的客人 ' + Number(TD.date.slice(5, 7)) + '/' + Number(TD.date.slice(8, 10)) + '（' + WK[new Date(TD.date + 'T12:00:00Z').getUTCDay()] + '）</b>' +
     '<div class="big">已處理 ' + done + '／' + appt.length + (walk ? '　<small style="font-size:14px">🚶 現場 ' + walk + ' 位</small>' : '') + '</div>今日實收合計（扣掉爽約）<b>$' + rev.toLocaleString() + '</b>' +
     '<p class="muted" style="margin:6px 0 0;font-size:13px">沒按的，23:55 自動記為完成（卡片隔天 10:00 送），只有爽約要處理。已標記的再點一次可以改回來。</p></div>';
-  h += '<div class="seg" style="margin-bottom:10px"><button class="btn primary" id="td-walk" style="flex:2">＋ 現場客</button><button class="btn" id="td-pts">客人點數</button></div>';
+  h += '<div class="seg" style="margin-bottom:10px"><button class="btn primary" id="td-walk" style="flex:2">＋ 現場客</button><button class="btn" id="td-pts">客人點數</button></div>' + (TD.claims ? '<button class="btn" id="td-cl" style="width:100%;margin-bottom:10px;background:#fff3e6;border-color:#e0a565;color:#a4550f;font-weight:700">🎁 待補點 ' + TD.claims + ' 位</button>' : '');
   if (!L.length) h += '<p class="muted">今天沒有預約</p>';
   h += L.map(r => {
     const changed = r.paid !== null && (r.paid !== r.est || ckDiff(r));
@@ -1126,6 +1178,7 @@ function drawToday() {
   $('#td-re').onclick = () => { $('#app').innerHTML = '<p class="muted">載入中…</p>'; renderToday(); };
   $('#td-walk').onclick = () => ckOpen(null);
   $('#td-pts').onclick = ptOpen;
+  if ($('#td-cl')) $('#td-cl').onclick = claimOpen;
   document.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { const r = TD.list.find(x => x.id === b.dataset.rd); rdRow(r, r.paid !== null && (r.paidCodes.length || r.paidAdds.length) ? r.paidAdds : r.adds, w => { Object.assign(r, w); drawToday(); }); });
   document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => ckOpen(TD.list.find(x => x.id === b.dataset.ck)));
   document.querySelectorAll('[data-ext]').forEach(b => b.onclick = () => extTime(TD.list.find(x => x.id === b.dataset.ext), +b.dataset.d));
@@ -1273,6 +1326,7 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'to
     if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     idToken = liff.getIDToken();
     if (tokenStale() && relogin()) return;   // 登入憑證 1 小時過期：自動重新登入
+    if (isClaimPage()) { await renderClaim(); return; }   // v6.2 立牌申請補點
     if (isTodayPage()) { await renderToday(); return; }   // v5.3 店長今日清單
     mineData().catch(() => {});   // 預約清單和主資料同時抓
     // 先用上次存的服務與價目畫出畫面，背景同時抓最新資料
