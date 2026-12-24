@@ -6,6 +6,7 @@
 <!-- v6.2.1 2026-12-24 現場客刪除、清除結帳按鈕防連按 -->
 <!-- v6.2 2026-12-23 客人申請補點（立牌）、待補點清單 -->
 <!-- v6.1 2026-12-23 集點兌換、實收確認、現場客選客人、QR 綁定、我的預約 ±30 分 -->
+<!-- v6.3 2026-12-25 春節服務費、除夕營業時間、暫不開放月份 -->
 <!-- v5.8.1 店長預約清單應收＋舊價 -->
 <!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
 <title>昆希剪髮線上預約</title>
@@ -156,6 +157,7 @@ small.amt{color:#333!important}small.amt b{font-size:15px}small.oldt{display:inl
 .pth{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:7px 2px;font-size:14px}.pth small{color:var(--muted);margin-left:8px}
 .mine .row.own{display:block}.mine .row.own .seg{margin-top:8px}.mine .row.own .seg .btn{padding:7px 2px;font-size:14px;white-space:nowrap}
 .toast{white-space:pre-line;position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#3b3446;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;max-width:90vw;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.feet{display:block;font-size:12px;font-weight:400;color:#a4550f}
 </style>
 </head>
 <body>
@@ -199,7 +201,19 @@ async function api(action, data) {
 function setAvail(a) { if (C) C.avail = a ? Object.assign(a, { got: Date.now() }) : null; }
 function availFresh() { return C.avail && C.avail.days && Date.now() - C.avail.got < 180000; }
 const tmin = s => { const [a, b] = String(s).split(':').map(Number); return a * 60 + (b || 0); };
-function localSlots(date, minutes, skipLunch, excl) {
+/* v6.6 後端同一套規則：特殊營業日、春節服務費 */
+const specOf = d => ((C.settings || {}).spec || {})[d];
+const hasChem = codes => codes.some(isChem);
+function feeFor(codes, adds, date, n) {
+  const f = (C.settings || {}).fee; if (!f || !date || date < f.from || date > f.to) return 0;
+  const cat = c => (svc(c) || {}).cat || '', perm = codes.some(isPerm), free = codes.some(c => evt(c) || cat(c) === '護髮');
+  const hit = codes.some(c => (/剪髮/.test(cat(c)) && !perm) || (cat(c) === '洗髮' && !(c === 'WASH_N' && free)) || (cat(c) === '活動' && /剪/.test(svc(c).name))) || adds.some(a => a === 'CUT_ADD' || a === 'BANG_ADD');
+  return hit ? f.amt * (n || 1) : 0;
+}
+const feeNote = n => n ? '<small class="feet">含春節服務費 $' + n + '</small>' : '';
+const ptsOf = r => Math.round(Math.max(0, (r.total || 0) - (r.fee || 0)) / 100);
+function localSlots(date, minutes, codes, excl) {
+  const skipLunch = codes.includes('HOME'), sp = specOf(date), chem = hasChem(codes);
   const A = C.avail, d0 = A.days[date];
   if (!d0 || d0.closed) return { closed: true, slots: [] };
   const d = { busy: excl && excl.date === date ? d0.busy.filter(x => !(x[0] === tmin(excl.time) - A.buf && x[1] === tmin(excl.end) + A.buf)) : d0.busy };
@@ -210,12 +224,13 @@ function localSlots(date, minutes, skipLunch, excl) {
   const dd = Math.round((Date.parse(date) - Date.parse(A.today)) / 864e5);
   const protOk = (t, e) => prot.every(w => !(t < w[1] && e > w[0]) || dd <= nd || hot.some(h => h[0] < w[1] + 30 && h[1] > w[0] - 30));   // 保留時段（與後端相同）
   const lf = lunchOk(d.busy), out = [];
-  for (let t = A.open; t <= A.latest; t += (A.step || A.unit)) {
+  const open = sp ? sp.open : A.open, latest = sp ? (chem ? sp.chem : sp.latest) : A.latest, close = sp ? sp.close : A.close;
+  for (let t = open; t <= latest; t += (A.step || A.unit)) {
     const e = t + minutes;
-    if (e > A.close) continue;
+    if (e > close) continue;
     if (date === A.today && t < nowM + A.lead) continue;
     if (ov(t - A.buf, e + A.buf, d.busy)) continue;
-    if (!skipLunch && !protOk(t, e)) continue;
+    if (!skipLunch && !(sp && chem && t === sp.chem) && !protOk(t, e)) continue;
     if (!skipLunch && lf && !lunchOk(d.busy.concat([[t, e]]))) continue;
     out.push(String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'));
   }
@@ -367,7 +382,8 @@ function total() {
   if (pk) { t = pk.price; from = pk.from; at = state.addons.filter(a => !pk.p.addons.includes(a)).reduce((s, a) => s + addPrice(a, state.date), 0); }
   m += hairExtra(hairNow(), state.codes);
   const n = state.people || 1;
-  return { t: (t + at) * n, m: Math.ceil(m * n / 10) * 10, from };
+  const fee0 = feeFor(state.codes, state.addons, state.date, n), fee = (state.resched ? state.resched.noFee : state.proxy && state.noFee) ? 0 : fee0;
+  return { t: (t + at) * n + fee, fee, fee0, m: Math.ceil(m * n / 10) * 10, from };
 }
 /* 重複防呆：回傳提醒文字，沒重複就回傳空字串 */
 function conflict(codes) {
@@ -596,7 +612,7 @@ function bar(show, label, fn) {
   const t = total();
   $('#bar').classList.toggle('hide', !show);
   const pk = show && state.codes.length ? curPkg() : null;
-  $('#sum').innerHTML = show ? '<small>已選：' + esc(pk ? pk.name : selNames()) + '</small>約 ' + t.m + ' 分鐘｜<b>$' + t.t.toLocaleString() + (t.from ? ' 起' : '') + '</b>' : '';
+  $('#sum').innerHTML = show ? '<small>已選：' + esc(pk ? pk.name : selNames()) + '</small>約 ' + t.m + ' 分鐘｜<b>$' + t.t.toLocaleString() + (t.from ? ' 起' : '') + '</b>' + feeNote(t.fee) : '';
   $('#next').textContent = label; $('#next').disabled = false; $('#next').onclick = fn;
 }
 
@@ -654,7 +670,7 @@ function calHtml(em) {
   let y = +C.today.slice(0, 4), m = +C.today.slice(5, 7), h = '<p class="calkey"><i style="background:var(--p2);margin-left:0"></i>可預約<i style="background:#f2f2f2"></i>店休／不開放</p>';
   while ((y + '-' + p2(m)) <= last.slice(0, 7)) {
     const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    h += '<div class="cal"><div class="mh">' + y + ' 年 ' + m + ' 月</div><div class="g">' + [...wd].map(x => '<div class="wd">' + x + '</div>').join('');
+    h += '<div class="cal"><div class="mh">' + y + ' 年 ' + m + ' 月' + (((C.settings || {}).locked || []).includes(y + '-' + p2(m)) ? '<small class="muted">（🔒 只有店長看得到，客人還不能約）</small>' : '') + '</div><div class="g">' + [...wd].map(x => '<div class="wd">' + x + '</div>').join('');
     for (let i = 0; i < first; i++) h += '<div></div>';
     for (let d = 1; d <= days; d++) {
       const s = y + '-' + p2(m) + '-' + p2(d);
@@ -680,23 +696,25 @@ async function loadSlots() {
     }
     if (state.resched && availFresh() && state.resched.end) {
       const r = state.resched;
-      o = Object.assign(localSlots(state.date, tmin(r.end) - tmin(r.time), r.codes.includes('HOME'), r), { quote: null });
+      o = Object.assign(localSlots(state.date, tmin(r.end) - tmin(r.time), r.codes, r), { quote: null });
     } else if (!state.resched && availFresh()) {
       const t = total();
-      o = Object.assign(localSlots(state.date, t.m, state.codes.includes('HOME')), { quote: { minutes: t.m, total: t.t, from: t.from, promo: promoUsed() } });
+      o = Object.assign(localSlots(state.date, t.m, state.codes), { quote: { minutes: t.m, total: t.t, fee: t.fee, from: t.from, promo: promoUsed() } });
     } else {
       $('#slots').innerHTML = '<p class="muted">查詢空檔中…</p>';
       o = await api('slots', { date: state.date, codes: state.codes, addons: state.addons, hair: hairNow(), people: state.people, rescheduleId: state.resched ? state.resched.id : '' });
     }
     state.quote = o.quote;
-    let h = '<h2>選時段</h2>';
+    let h = '<h2>選時段</h2>'; const sp = specOf(state.date), fc = (C.settings || {}).fee, md0 = d => +d.slice(5, 7) + '/' + +d.slice(8);
+    if (sp && !o.closed) h += '<p class="note">🕘 ' + md0(state.date) + ' 營業 ' + m2hm(sp.open) + '～' + m2hm(sp.close) + (hasChem(state.codes) ? '，染燙最晚 ' + m2hm(sp.chem) + ' 開始' : '') + '</p>';
+    if (!o.closed && total().fee) h += '<p class="note">🧧 ' + md0(fc.from) + '～' + md0(fc.to) + ' 剪髮或洗髮，每人加收春節服務費 $' + fc.amt + '（金額已含，不列入集點）</p>';
     if (o.closed) h += '<p class="muted">' + closedMsg(state.date) + '</p>';
     else if (!o.slots.length) h += '<p class="muted">這天已經約滿或時間不夠，請選其他日期</p>';
     else h += '<div class="slots">' + o.slots.map(t => '<div class="slot' + (state.time === t ? ' sel' : '') + '" data-t="' + t + '">' + t + '</div>').join('') + '</div>';
     if (o.quote && o.quote.promo) h += '<p class="note">🎁 已套用 11/30 前預約原價</p>';
     $('#slots').innerHTML = h;
     document.querySelectorAll('[data-t]').forEach(el => el.onclick = () => { state.time = el.dataset.t; document.querySelectorAll('.slot').forEach(x => x.classList.toggle('sel', x === el)); $('#next').disabled = false; });
-    if (o.quote) { const pk = curPkg(); $('#sum').innerHTML = '<small>已選：' + esc(pk ? pk.name : selNames()) + '</small>約 ' + o.quote.minutes + ' 分鐘｜<b>$' + o.quote.total.toLocaleString() + (o.quote.from ? ' 起' : '') + '</b>'; }
+    if (o.quote) { const pk = curPkg(); $('#sum').innerHTML = '<small>已選：' + esc(pk ? pk.name : selNames()) + '</small>約 ' + o.quote.minutes + ' 分鐘｜<b>$' + o.quote.total.toLocaleString() + (o.quote.from ? ' 起' : '') + '</b>' + feeNote(o.quote.fee); }
   } catch (e) { $('#slots').innerHTML = ''; showErr(e); }
 }
 
@@ -717,6 +735,7 @@ function renderForm() {
   h += '<div class="card">';
   const pk = px ? (state.pk = state.pk || { kind: 'old', c: null }) : null, showN = !px || pk.kind !== 'old', showP = !px || pk.kind === 'new' || (pk.kind === 'old' && pk.c && !pk.c.key);
   if (px) h += '<label style="margin-top:0">客人</label><div class="seg">' + [['old', '老客人'], ['new', '新客人'], ['none', '不記點']].map(a => '<button class="btn' + (pk.kind === a[0] ? ' on' : '') + '" data-pk="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+    (total().fee0 ? '<label class="switch"><input type="checkbox" id="nofee"' + (state.noFee ? ' checked' : '') + '><span>免收春節服務費 $' + total().fee0 + '</span></label>' : '') +
     (pk.kind === 'old' ? '<div id="pk-c" style="margin-top:8px"></div>' : '') + (pk.kind === 'none' ? '<p class="muted" style="font-size:13px;margin:6px 0 0">散客或卡時段用：不記點、不用電話</p>' : '');
   const R = px ? '' : ' <span class="req">＊</span>';   // 客人必填紅字；店長代約都不必填
   if (showN) h += '<label>' + (px ? '客人姓名' : '姓名（幫家人預約請填被服務者）') + ' <span class="req">＊</span></label><input type="text" id="name" value="' + v('name') + '">';
@@ -733,6 +752,7 @@ function renderForm() {
   document.querySelectorAll('[data-new]').forEach(el => el.onclick = () => { state.form = Object.assign(read(), { isNew: el.dataset.new === '1' }); renderForm(); });
   ['name', 'phone', 'birthday', 'address'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener('input', () => { el.classList.remove('bad'); const n = el.nextElementSibling; if (n && n.classList.contains('ferr')) n.remove(); }); });
   if ($('#hair')) $('#hair').onchange = () => { state.form = read(); bar(true, px ? '確認代客預約' : '確認預約', submit); };
+  if ($('#nofee')) $('#nofee').onchange = () => { state.noFee = $('#nofee').checked; state.form = read(); renderForm(); };
   if ($('#proxy')) $('#proxy').onchange = () => { const hair = read().hair; state.proxy = $('#proxy').checked; state.form = { hair }; renderForm(); };   // 切換代客時保留已選的髮長
   bar(true, px ? '確認代客預約' : '確認預約', submit);
 }
@@ -767,7 +787,7 @@ function confirmBook(resched) {
     (resched && r ? row('原時間', esc(r.date + ' ' + r.time)) : '') +
     row('服務', items.map(esc).join('<br>')) +
     row('人數', state.people > 1 ? state.people + ' 位' : '') +
-    row('預估', '$' + t.t.toLocaleString() + (t.from ? ' 起' : '')) +
+    row('預估', '$' + t.t.toLocaleString() + (t.from ? ' 起' : '') + feeNote(t.fee)) +
     (resched ? '' : row('姓名', esc(f.name)) + row('手機', esc(f.phone)) + row('地址', esc(f.address)) + row('備註', esc(state.note))) + '</table>';
   const hrs = (C.settings && C.settings.cancelHours) || 3;
   const warn = !state.proxy && !C.isOwner && minsUntil(state.date, state.time) < hrs * 60;
@@ -800,7 +820,7 @@ async function submit() {
   if (!(await confirmBook(false))) return;
   $('#next').disabled = true; $('#next').textContent = '送出中…';
   try {
-    const o = await api('book', { date: state.date, time: state.time, codes: state.codes, addons: state.addons, form: state.form, proxy: state.proxy, people: state.people, uid: state.proxy && state.pk && state.pk.c && state.pk.c.bound ? state.pk.c.key : '', noPts: !!(state.proxy && state.pk && state.pk.kind === 'none') });
+    const o = await api('book', { date: state.date, time: state.time, codes: state.codes, addons: state.addons, form: state.form, proxy: state.proxy, people: state.people, noFee: !!(state.proxy && state.noFee), uid: state.proxy && state.pk && state.pk.c && state.pk.c.bound ? state.pk.c.key : '', noPts: !!(state.proxy && state.pk && state.pk.kind === 'none') });
     if (!state.proxy) { try { if (liff.isInClient()) await liff.sendMessages([{ type: 'text', text: '預約完成 #' + o.booking.id }]); } catch (e) {} }
     renderDone(o.booking);
   } catch (e) { showErr(e); $('#next').disabled = false; $('#next').textContent = label; }
@@ -821,11 +841,11 @@ function renderDone(b) {
   $('#bar').classList.add('hide');
   const pending = b.status === '待確認';
   const title = b.rescheduled ? '改期成功' : b.proxy ? '已代客預約' : (pending ? '已送出，待店家確認' : '預約成功');
-  state.resched = null; state.proxy = null; state.pk = null; CU = null; state.people = 1; state.note = '';
+  state.resched = null; state.proxy = null; state.noFee = false; state.pk = null; CU = null; state.people = 1; state.note = '';
   const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('昆希剪髮預約') +
     '&dates=' + b.date.replace(/-/g, '') + 'T' + b.time.replace(':', '') + '00/' + b.date.replace(/-/g, '') + 'T' + b.end.replace(':', '') + '00&ctz=Asia/Taipei&details=' + encodeURIComponent(b.items.join('、') + '\n編號 ' + b.id);
   $('#app').innerHTML = '<div class="done"><div class="big">' + (pending ? '⏳' : '✅') + '</div><h2>' + title + '</h2>' +
-    '<p><b>' + b.date + ' ' + b.time + '–' + b.end + '</b>' + (b.people > 1 ? '｜' + b.people + ' 位' : '') + '</p><p>' + b.items.map(esc).join('<br>') + '</p><p class="price">預估 $' + b.total.toLocaleString() + (b.from ? ' 起' : '') + '</p>' +
+    '<p><b>' + b.date + ' ' + b.time + '–' + b.end + '</b>' + (b.people > 1 ? '｜' + b.people + ' 位' : '') + '</p><p>' + b.items.map(esc).join('<br>') + '</p><p class="price">預估 $' + b.total.toLocaleString() + (b.from ? ' 起' : '') + feeNote(b.fee) + '</p>' +
     (b.promo ? '<p class="note">🎁 已享 11/30 前預約原價優惠</p>' : '') +
     (b.byOwner ? (b.notified ? '<p class="muted">已用 LINE 通知客人新時間</p>' : '<p class="muted">這位客人沒有綁定 LINE，請自行聯絡</p>') : b.proxy ? (b.notified ? '<p class="muted">已寫入日曆，並用 LINE 通知客人</p>' : '<p class="muted">已寫入日曆。這位客人沒有綁定 LINE，請自行聯絡</p>') : pending ? '<p class="muted">店家確認後會用 LINE 通知你</p>' : (liff.isInClient() ? '<p class="muted">確認訊息已傳到聊天室</p>' : '<p class="muted">店家已收到通知 ✅<br>這次是在 LINE 以外開啟，聊天室不會出現確認訊息，建議截圖保存。加入昆希剪髮 LINE 好友，服務前一天會收到提醒。</p>')) +
     (b.proxy && b.bindUrl ? '<div class="card" style="text-align:left"><b>傳綁定連結給客人</b><p class="muted">客人點開後，這筆預約和之後的提醒都會傳到他的 LINE。連結由你傳送，不會用到官方帳號訊息數。</p><button class="btn" id="bshare">用 LINE 傳給客人</button> <button class="btn" id="bcopy">複製連結</button> <button class="btn" id="bqr">QR code</button></div>' : '') +
@@ -867,25 +887,26 @@ function hrs(m) { const h = Math.floor(m / 60), r = m % 60; return (h ? h + ' �
 function ownerRow(r) {
   return '<div class="row own"><span>' + r.time + '–' + (r.end || '') + (r.pt ? ' <span class="tag pt">' + r.pt.bal + ' 點</span>' : '') + (r.status === '待確認' ? '<span class="tag">待確認</span>' : '') +
     '<small>' + (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' + esc(r.items) + '</small>' +
-    '<small class="amt">應收 <b>$' + (Number(String(r.total || 0).replace(/[^\d]/g, '')) || 0).toLocaleString() + '</b></small>' +
+    '<small class="amt">應收 <b>$' + (Number(String(r.total || 0).replace(/[^\d]/g, '')) || 0).toLocaleString() + '</b>' + (r.fee ? '（含春節服務費 $' + r.fee + '）' : r.noFee ? '（免收春節服務費）' : '') + '</small>' +
     (r.promo ? '<small class="oldt">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）' + (r.newTotal ? '新價 $' + Number(r.newTotal).toLocaleString() + '，收舊價' : '') + '</small>' : '') + (r.rd && r.rd.code ? '<span class="cut">' + esc(r.rd.text) + '</span>' : '') + '</span>' +
     '<div class="seg">' + (r.pt ? '<button class="btn rd' + (r.rd.code ? ' on' : '') + '" data-mrd="' + r.id + '">🎁 ' + rdShort(r.rd.code) + '</button>' : '') +
     (r.status === '已預約' ? '<button class="btn" data-mext="' + r.id + '" data-d="30">＋30分</button><button class="btn" data-mext="' + r.id + '" data-d="-30">－30分</button>' : '') +
     '<button class="btn" data-act="' + r.id + '">取消／改期</button></div></div>';
 }
 function ownerList(list) {
-  const OPEN = 600, CLOSE = 1140, LUNCH = [780, 840], EVE = [1110, 1140], W = '日一二三四五六';
+  const LUNCH = [780, 840], EVE = [1110, 1140], W = '日一二三四五六';
   const now = new Date(), td = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
   const byDay = {}; list.forEach(r => (byDay[r.date] = byDay[r.date] || []).push(r));
   let h = '<b>預約清單（全部客人，共 ' + list.length + ' 筆）</b>';
   Object.keys(byDay).sort().forEach(d => {
+    const sp = specOf(d), OPEN = sp ? sp.open : 600, CLOSE = sp ? sp.close : 1140;
     const rs = byDay[d].slice().sort((a, b) => hm2m(a.time) - hm2m(b.time));
     const busy = rs.map(r => [hm2m(r.time), Math.max(hm2m(r.end || r.time), hm2m(r.time) + 10)]);
     let start = OPEN;
     if (d === td) start = Math.max(OPEN, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 10) * 10);
     const blocks = busy.concat([LUNCH, EVE]).sort((a, b) => a[0] - b[0]);
     let cur = start; const free = [];
-    blocks.forEach(b => { if (b[0] > cur) free.push([cur, Math.min(b[0], CLOSE)]); cur = Math.max(cur, b[1]); });
+    blocks.forEach(b => { if (Math.min(b[0], CLOSE) > cur) free.push([cur, Math.min(b[0], CLOSE)]); cur = Math.max(cur, b[1]); });
     if (cur < CLOSE) free.push([cur, CLOSE]);
     const gaps = free.filter(g => g[1] - g[0] >= 30);
     const freeMin = gaps.reduce((s, g) => s + g[1] - g[0], 0);
@@ -913,11 +934,11 @@ async function loadMine() {
     el.classList.remove('hide');
     if (o.isOwner) el.innerHTML = ownerList(o.list); else
     el.innerHTML = '<b>' + (o.isOwner ? '預約清單（全部客人，共 ' + o.list.length + ' 筆）' : '我的預約') + '</b>' + o.list.map(r => '<div class="row"><span>' + r.date + ' ' + r.time + (r.status === '待確認' ? '<span class="tag">待確認</span>' : '') +
-      '<small>' + (o.isOwner ? (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' : '') + esc(r.items) + '</small></span>' +
+      '<small>' + (o.isOwner ? (r.proxy ? '☎️ ' : '') + esc(r.name) + '｜' : '') + esc(r.items) + '</small>' + (r.fee ? '<small>預估 $' + Number(r.est || 0).toLocaleString() + '（含春節服務費 $' + r.fee + '）</small>' : '') + '</span>' +
       (r.cancellable ? '<button class="btn" data-act="' + r.id + '">取消／改期</button>' : '<small class="muted">' + C.settings.cancelHours + ' 小時內請傳訊息</small>') + '</div>').join('');
     el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => chooser(o.list.find(r => r.id === b.dataset.act)));
     if (o.isOwner) {   // v6.1 每一天都能兌換、±30 分
-      const upd = (r, w) => { Object.assign(r, { end: w.end, total: w.total, rd: w.rd, pt: w.pt }); const y = window.scrollY; _mineP = Promise.resolve(o); _mineAt = Date.now(); if (C && C.avail) C.avail.got = 0; loadMine().then(() => window.scrollTo(0, y)); };
+      const upd = (r, w) => { Object.assign(r, { end: w.end, total: w.total, fee: w.fee, rd: w.rd, pt: w.pt }); const y = window.scrollY; _mineP = Promise.resolve(o); _mineAt = Date.now(); if (C && C.avail) C.avail.got = 0; loadMine().then(() => window.scrollTo(0, y)); };
       el.querySelectorAll('[data-mrd]').forEach(b => b.onclick = () => { const r = o.list.find(x => x.id === b.dataset.mrd); rdRow(r, r.addons, w => upd(r, w)); });
       el.querySelectorAll('[data-mext]').forEach(b => b.onclick = () => { const r = o.list.find(x => x.id === b.dataset.mext); extTime(r, +b.dataset.d, false, w => upd(r, w)); });
     }
@@ -932,7 +953,7 @@ function chooser(r) {
   const close = () => m.remove();
   m.onclick = e => { if (e.target === m) close(); };
   $('#m-close').onclick = close;
-  $('#m-re').onclick = () => { close(); state.resched = r; state.people = r.people || 1; state.codes = [...r.codes]; state.addons = [...r.addons]; state.date = ''; state.time = ''; state.step = 'time'; renderTime(); };
+  $('#m-re').onclick = () => { close(); state.resched = r; state.noFee = false; state.people = r.people || 1; state.codes = [...r.codes]; state.addons = [...r.addons]; state.date = ''; state.time = ''; state.step = 'time'; renderTime(); };
   $('#m-cancel').onclick = async () => {
     close();
     if (!(await askBox('<b>確定要取消這筆預約嗎？</b><br><small class="muted">' + esc(r.date + ' ' + r.time) + '｜' + esc(r.items) + '</small>', '確定取消', '返回'))) return;
@@ -955,9 +976,9 @@ const ptLive = n => (TD && TD.date >= '2027-01-01' && TD.date <= '2027-12-31') |
 const NT = n => '$' + Number(n || 0).toLocaleString('en-US');
 const rdShort = c => RDF[c] ? (RDF[c].s || RDF[c].t) : '兌換';
 /** 兌換後金額：base 原價、adds 目前加購 */
-function rdCalc(code, adds, base) {
+function rdCalc(code, adds, base, fee) {
   const d = RDF[code]; if (!d) return { off: 0, due: base, text: '' };
-  const inc = !!d.add && adds.includes(d.add), off = Math.min(base, d.off || (inc ? add(d.add).price : 0)), due = base - off, k = d.bd ? '壽星禮' : '集點禮';
+  const inc = !!d.add && adds.includes(d.add), off = Math.min(Math.max(0, base - (fee || 0)), d.off || (inc ? add(d.add).price : 0)), due = base - off, k = d.bd ? '壽星禮' : '集點禮';
   const text = d.off ? '應收 ' + due.toLocaleString('en-US') + '（原價 ' + base.toLocaleString('en-US') + '－點數折 ' + off + '）' : d.add ? (inc ? '應收 ' + due.toLocaleString('en-US') + '（原價 ' + base.toLocaleString('en-US') + '）｜' : '') + d.t + ' 0 元（' + k + '）' : '送' + d.t + (d.cost ? '（扣 ' + d.cost + ' 點）' : '（不扣點）');
   return { off, due, text, inc };
 }
@@ -966,7 +987,7 @@ function sheetBox(html) {
   return { m, $: q => m.querySelector(q), all: q => m.querySelectorAll(q), close: () => m.remove() };
 }
 /** 選兌換品項 → 大字金額給客人看；回傳代碼、''＝不兌換、null＝沒改 */
-function rdPick(name, pt, base, adds, cur) {
+function rdPick(name, pt, base, adds, cur, fee) {
   return new Promise(res => {
     let sel = cur || '';
     const x = sheetBox(''), end = v => { x.close(); res(v); };
@@ -974,19 +995,19 @@ function rdPick(name, pt, base, adds, cur) {
     const why = c => { const d = RDF[c]; if (d.bd) return pt.bdWhy; if (d.need === 20 && pt.gift) return '這張卡已領過美髮小禮'; return pt.bal < d.need ? '還差 ' + (d.need - pt.bal) + ' 點' : ''; };
     const opt = (c, small) => '<div class="opt' + (sel === c ? ' sel' : '') + (why(c) ? ' dis' : '') + '" data-c="' + c + '"><span class="dot"></span><span class="t">' + RDF[c].t + (small ? '<small>' + small + '</small>' : '') + '</span></div>';
     const hd = (t, c) => '<p class="rdh">' + t + (why(c) ? '<small>' + esc(why(c)) + '</small>' : '') + '</p>';
-    const bd = base >= 2000 ? ['壽星-頭皮去角質', '壽星-染燙前保養'] : ['壽星-瞬間護髮', '壽星-修眉'];
+    const bd = base - (fee || 0) >= 2000 ? ['壽星-頭皮去角質', '壽星-染燙前保養'] : ['壽星-瞬間護髮', '壽星-修眉'];
     const list = () => {
       x.$('.box').innerHTML = '<b style="font-size:17px">' + esc(name) + '｜可用 ' + pt.bal + ' 點</b>' +
         hd('20 點獎勵（扣 20 點）', '修眉') + opt('修眉') + opt('瞬間護髮') + opt('折100') + hd('或換小禮（不扣點，繼續集 50 點）', '美髮小禮') + opt('美髮小禮', '贈品不挑款') +
-        hd('50 點獎勵（扣 50 點）', '髮油') + opt('髮油') + opt('折300') + hd('壽星禮' + (base >= 2000 ? '（當次滿 2000）' : ''), bd[0]) + bd.map(c => opt(c)).join('') +
+        hd('50 點獎勵（扣 50 點）', '髮油') + opt('髮油') + opt('折300') + hd('壽星禮' + (base - (fee || 0) >= 2000 ? '（當次滿 2000）' : ''), bd[0]) + bd.map(c => opt(c)).join('') +
         '<div class="seg" style="margin-top:12px"><button class="btn" id="rd-no">不兌換</button><button class="btn primary" id="rd-go"' + (sel ? '' : ' disabled') + '>下一步</button></div>';
       x.all('[data-c]').forEach(o => o.onclick = () => { if (why(o.dataset.c)) return; sel = o.dataset.c; const y = x.$('.box').scrollTop; list(); x.$('.box').scrollTop = y; });
       x.$('#rd-no').onclick = () => end(cur ? '' : null);
       x.$('#rd-go').onclick = big;
     };
     const big = () => {
-      const d = RDF[sel], k = rdCalc(sel, adds, base);
-      x.$('.box').innerHTML = '<div style="text-align:center"><b style="font-size:18px">' + esc(name) + '，本次使用' + (d.bd ? '壽星禮' : '點數兌換') + '</b><table class="bigt"><tr><td>原價</td><td>' + NT(base) + '</td></tr><tr><td>' + d.t + (d.cost ? '（扣 ' + d.cost + ' 點）' : '') + '</td><td>' + (k.off ? '－' + NT(k.off) : '贈送 $0') + '</td></tr></table><b>實收</b><div class="bigm">' + NT(k.due) + '</div></div>' +
+      const d = RDF[sel], k = rdCalc(sel, adds, base, fee);
+      x.$('.box').innerHTML = '<div style="text-align:center"><b style="font-size:18px">' + esc(name) + '，本次使用' + (d.bd ? '壽星禮' : '點數兌換') + '</b><table class="bigt"><tr><td>原價</td><td>' + NT(base) + feeNote(fee) + '</td></tr><tr><td>' + d.t + (d.cost ? '（扣 ' + d.cost + ' 點）' : '') + '</td><td>' + (k.off ? '－' + NT(k.off) : '贈送 $0') + '</td></tr></table><b>實收</b><div class="bigm">' + NT(k.due) + '</div></div>' +
         '<div class="seg"><button class="btn" id="rd-b">返回修改</button><button class="btn primary" id="rd-ok">確認使用</button></div>';
       x.$('#rd-b').onclick = list; x.$('#rd-ok').onclick = () => end(sel);
     };
@@ -996,14 +1017,14 @@ function rdPick(name, pt, base, adds, cur) {
 /** 今日清單／我的預約共用：選兌換並存檔 */
 async function rdRow(r, adds, after) {
   if (!r.pt) { infoBox('不能兌換', '這筆是散客、不記點，或服務日期不在 2027/1/1–12/31'); return; }
-  const c = await rdPick(r.name, r.pt, r.rd.base, adds, r.rd.code); if (c === null || c === r.rd.code) return;
+  const c = await rdPick(r.name, r.pt, r.rd.base, adds, r.rd.code, r.rd.fee); if (c === null || c === r.rd.code) return;
   try { const o = await api('redeem', { id: r.id, code: c }); _mineP = null; CU = null; after(o.row); toast(c ? '🎁 已選 ' + rdShort(c) + '，實收 ' + NT(o.row.total) + '\n按「完成」才會扣點' : '已取消兌換，實收 ' + NT(o.row.total)); }
   catch (e) { infoBox('⚠️ 無法兌換', esc(e.message || e)); }
 }
 /** 按「完成」先確認實收金額：回傳 ok／edit／'' */
 function payConfirm(r) {
   return new Promise(res => {
-    const p = Math.round(r.total / 100), x = sheetBox('<div style="text-align:center"><b style="font-size:18px">' + esc(r.name) + '｜實收金額對嗎？</b><div class="bigm">' + NT(r.total) + '</div>' +
+    const p = ptsOf(r), x = sheetBox('<div style="text-align:center"><b style="font-size:18px">' + esc(r.name) + '｜實收金額對嗎？</b><div class="bigm">' + NT(r.total) + '</div>' + (r.fee ? '<p class="muted" style="margin:0">含春節服務費 $' + r.fee + '，不列入集點</p>' : '') +
       (r.rd && r.rd.code ? '<div class="cut">' + esc(r.rd.text) + '</div>' : '') + (r.pt ? '<p class="muted">' + (r.pt.bound ? '會送出感謝卡＋集點卡（＋' + p + ' 點）' : '記 ' + p + ' 點，完成後請客人掃 QR code 綁定') + '</p>' : '') +
       '</div><div class="seg"><button class="btn" data-v="edit">改金額</button><button class="btn primary" data-v="ok">對，完成</button></div>');
     const end = v => { x.close(); res(v); };
@@ -1116,7 +1137,7 @@ async function renderToday() {
   drawToday();
 }
 /* v5.4 結帳：價格計算（和預約頁同一套價目；一般洗髮遇護髮／活動不算） */
-function ckSum(codes, adds, hair, n, sub) {
+function ckSum(codes, adds, hair, n, sub, noFee) {
   const d = TD.date, wf = washFree(codes), keepSub = PRICE_SUB; if (sub !== undefined) PRICE_SUB = sub || '';
   try {
   let t = 0, from = false;
@@ -1124,7 +1145,8 @@ function ckSum(codes, adds, hair, n, sub) {
   let at = adds.reduce((s, a) => s + addPrice(a, d), 0);
   const pk = pkgOver(codes, adds, d);
   if (pk) { t = pk.price; from = pk.from; at = adds.filter(a => !pk.p.addons.includes(a)).reduce((s, a) => s + addPrice(a, d), 0); }
-  return { t: (t + at) * (n || 1), from };
+  const fee0 = feeFor(codes, adds, d, n), fee = noFee ? 0 : fee0;
+  return { t: (t + at) * (n || 1) + fee, fee, fee0, from };
   } finally { PRICE_SUB = keepSub; }
 }
 const ckName = c => svc(c) ? label(svc(c)) : c;
@@ -1167,7 +1189,7 @@ function drawToday() {
     const diff = r.walkin ? (r.payNote ? '備註：' + esc(r.payNote) : '') : esc(ckDiff(r)).replace(/&lt;br&gt;/g, '<br>');
     return '<div class="td-row' + (r.result || r.walkin ? '' : ' todo') + (r.walkin ? ' walk' : '') + '"><div class="top"><span><b>' + esc(r.time + '–' + r.end) + '</b> ' +
       (r.walkin ? '<span class="tag wk">🚶 現場</span> ' : '') + esc(r.name) + (r.proxy && !r.walkin ? ' ☎️' : '') + (r.pt ? ' <span class="tag pt">' + (r.result || r.walkin ? r.pt.now : r.pt.bal) + ' 點</span>' + (r.pt.bdWhy ? '' : '<span class="tag pt">🎂 壽星</span>') : '') +
-      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + (r.walkin ? '' : '<small style="display:block;text-align:right">應收</small>') + price + '</span></div>' + (rd ? '<span class="cut">' + esc(rd.text) + '</span>' : '') + oldTag +
+      '<small>' + esc(items) + '</small>' + (diff ? '<small class="pd">' + diff + '</small>' : '') + '</span><span class="price">' + (r.walkin ? '' : '<small style="display:block;text-align:right">應收</small>') + price + feeNote(r.fee) + (r.noFee ? '<small>免收服務費</small>' : '') + '</span></div>' + (rd ? '<span class="cut">' + esc(rd.text) + '</span>' : '') + oldTag +
       (r.walkin ? '<div class="seg"><button class="btn ck" data-ck="' + esc(r.id) + '">✏️ 結帳</button>' + (r.pt ? '<button class="btn rd' + (rd ? ' on' : '') + '" data-rd="' + esc(r.id) + '">🎁 ' + rdShort(rd && rd.code) + '</button>' : '') + '</div>'
         : '<div class="seg"><button class="btn ok' + (r.result === '完成' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="完成">✅ 完成</button>' +
           '<button class="btn ns' + (r.result === '爽約' ? ' on' : '') + '" data-mk="' + esc(r.id) + '" data-r="爽約">❌ 爽約</button>' +
@@ -1189,7 +1211,7 @@ function drawToday() {
     if (want === '爽約' && !(await askBox('<b>確定記為爽約？</b><br><small class="muted">' + esc(r.time + ' ' + r.name + '｜' + r.items) + '</small><p class="note">會接到原本的爽約三階段處理</p>', '記為爽約', '返回'))) return;
     if (want === '完成') { const v = await payConfirm(r); if (v === 'edit') return ckOpen(r, () => document.querySelector('[data-mk="' + r.id + '"][data-r="完成"]').click()); if (v !== 'ok') return; }
     r.result = want; drawToday();
-    try { const o = await api('mark', { id: r.id, result: want }); if (o.row) Object.assign(r, o.row); CU = null; drawToday(); synced('✅ 已記錄' + (/10:00/.test(o.msg || '') ? '，卡片 10:00 送出' : '')); if (o.bindUrl) qrShow(r.name, o.bindUrl, Math.round(r.total / 100)); }
+    try { const o = await api('mark', { id: r.id, result: want }); if (o.row) Object.assign(r, o.row); CU = null; drawToday(); synced('✅ 已記錄' + (/10:00/.test(o.msg || '') ? '，卡片 10:00 送出' : '')); if (o.bindUrl) qrShow(r.name, o.bindUrl, ptsOf(r)); }
     catch (e) { r.result = old; drawToday(); showErr(e); }
   });
 }
@@ -1209,7 +1231,7 @@ function ckOpen(r, after) {
   const st = {
     codes: r ? (r.paid !== null ? r.paidCodes : r.codes).slice() : [],
     adds: r ? (r.paid !== null ? r.paidAdds : r.adds).slice() : [],
-    hair: r ? r.hair || '' : '', touched: !!(r && r.paid !== null), n: r ? r.people || 1 : 1, rd: r && r.rd ? r.rd.code : ''
+    hair: r ? r.hair || '' : '', touched: !!(r && r.paid !== null), n: r ? r.people || 1 : 1, noFee: !!(r && r.noFee), rd: r && r.rd ? r.rd.code : ''
   };
   if (isNew && !CU) custList().catch(() => {});
   const ym = TD.date.slice(0, 7);
@@ -1227,7 +1249,7 @@ function ckOpen(r, after) {
   m.onclick = e => { if (e.target === m) close(); };
   const needH = () => st.codes.some(c => rowsAt(c, TD.date).some(x => x.hair));
   const sub = r && !r.walkin ? (r.submit || '') : '';
-  const sum = () => ckSum(st.codes, st.adds, st.hair, st.n, sub);
+  const sum = () => ckSum(st.codes, st.adds, st.hair, st.n, sub, st.noFee);
   let form = { kind: 'old', c: null, name: '', phone: '', time: nowR, note: r ? r.payNote : '', thanks: true, paid: r && r.paid !== null ? r.paid : null };
   const keep = () => {   // 畫面重畫前先記住輸入中的內容
     const g = id => box.querySelector('#' + id);
@@ -1238,11 +1260,11 @@ function ckOpen(r, after) {
     if (g('ck-thx')) form.thanks = g('ck-thx').checked;
     if (g('ck-paid')) form.paid = g('ck-paid').value === '' ? null : +g('ck-paid').value;
   };
-  const CKB = () => form.kind === 'walk' ? '完成（散客，不記點）' : !ptLive(form.c ? form.c.name : form.name) ? '完成' : form.c && form.c.bound ? '完成，送出感謝卡＋集點卡' : '完成，記 ' + Math.round((form.paid || 0) / 100) + ' 點';
+  const CKB = () => form.kind === 'walk' ? '完成（散客，不記點）' : !ptLive(form.c ? form.c.name : form.name) ? '完成' : form.c && form.c.bound ? '完成，送出感謝卡＋集點卡' : '完成，記 ' + Math.round(Math.max(0, (form.paid || 0) - sum().fee) / 100) + ' 點';
   const draw = () => { PRICE_SUB = sub; try { draw0(); } finally { PRICE_SUB = ''; } };
   const draw0 = () => {
     const s = sum();
-    const k = rdCalc(st.rd, st.adds, s.t); if (!st.touched) form.paid = k.due;
+    const k = rdCalc(st.rd, st.adds, s.t, s.fee); if (!st.touched) form.paid = k.due;
     let h = '<b style="font-size:17px">' + (isNew ? '＋ 現場客' : (walk ? '🚶 現場客 ' : '✏️ 結帳 ') + esc(r.name + '｜' + r.time)) + '</b>';
     if (r && !walk) h += '<p class="muted" style="margin:6px 0">原預約：' + esc(r.items) + '　$' + r.est.toLocaleString() + (r.promo ? '　<span class="tag">🏷 舊價（' + esc(md2(r.submit)) + ' 預約）</span>' : '') + '</p>';
     if (isNew) {
@@ -1265,7 +1287,7 @@ function ckOpen(r, after) {
     const pt = isNew ? (form.c && form.c.key && ptLive(form.c.name) ? form.c : null) : r.pt;
     if (isNew && pt) h += '<button class="btn rd' + (st.rd ? ' on' : '') + '" id="ck-rd">🎁 ' + rdShort(st.rd) + '（可用 ' + pt.bal + ' 點）</button>';
     if (st.rd) h += '<span class="cut">' + esc(k.text) + '</span>';
-    h += '<p style="margin:12px 0 0">系統計算 <b class="price">$' + s.t.toLocaleString() + (s.from ? ' 起' : '') + '</b>' + (st.n > 1 ? '<small class="muted">（' + st.n + ' 人）</small>' : '') + '</p>';
+    h += '<p style="margin:12px 0 0">系統計算 <b class="price">$' + s.t.toLocaleString() + (s.from ? ' 起' : '') + '</b>' + (st.n > 1 ? '<small class="muted">（' + st.n + ' 人）</small>' : '') + feeNote(s.fee) + '</p>' + (s.fee0 ? '<label class="switch"><input type="checkbox" id="ck-nofee"' + (st.noFee ? ' checked' : '') + '><span>免收春節服務費 $' + s.fee0 + '</span></label>' : '');
     h += '<label>實收金額 <small class="muted">（折扣、抹零可以直接改）</small></label><input type="tel" inputmode="numeric" id="ck-paid" value="' + (form.paid === null ? '' : form.paid) + '">' +
       (st.touched && form.paid !== k.due ? '<p class="muted" style="font-size:12px;margin:4px 0 0">已手動改金額（系統計算 $' + k.due.toLocaleString() + '）<a href="#" id="ck-auto">改回系統計算</a></p>' : '');
     h += '<label>備註 <small class="muted">（選填，例如：熟客抹零）</small></label><input type="text" id="ck-note" value="' + esc(form.note || '') + '">';
@@ -1277,7 +1299,8 @@ function ckOpen(r, after) {
     const q = id => box.querySelector('#' + id);
     box.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => { keep(); form.kind = b.dataset.kind; form.c = null; st.rd = ''; draw(); });
     if (q('ck-cust')) custPicker(q('ck-cust'), form.c, c => { keep(); form.c = c; st.rd = ''; form.phone = ''; draw(); });
-    if (q('ck-rd')) q('ck-rd').onclick = async () => { keep(); if (!s.t) { alertBox('請先選服務，再選兌換'); return; } const c = await rdPick(form.c.name, form.c, s.t, st.adds, st.rd); if (c === null) return; st.rd = c; st.touched = false; draw(); };
+    if (q('ck-nofee')) q('ck-nofee').onchange = () => { keep(); st.noFee = q('ck-nofee').checked; st.touched = false; draw(); };
+    if (q('ck-rd')) q('ck-rd').onclick = async () => { keep(); if (!s.t) { alertBox('請先選服務，再選兌換'); return; } const c = await rdPick(form.c.name, form.c, s.t, st.adds, st.rd, s.fee); if (c === null) return; st.rd = c; st.touched = false; draw(); };
     box.querySelectorAll('[data-rmc]').forEach(b => b.onclick = () => { keep(); st.cwNote = ''; st.codes = st.codes.filter(c => c !== b.dataset.rmc); draw(); });
     box.querySelectorAll('[data-rma]').forEach(b => b.onclick = () => { keep(); st.adds = st.adds.filter(a => a !== b.dataset.rma); draw(); });
     box.querySelectorAll('[data-ckh]').forEach(b => b.onclick = () => { keep(); st.hair = st.hair === b.dataset.ckh ? '' : b.dataset.ckh; draw(); });
@@ -1297,11 +1320,11 @@ function ckOpen(r, after) {
       try {
         if (isNew) {
           const c = form.c, wk = form.kind === 'walk';
-          const o = await api('walkin', { name: wk ? '散客' : c ? c.name : form.name.trim(), phone: wk ? '' : c && c.key ? c.phone : form.phone, uid: c && c.bound ? c.key : '', noPts: wk, isNew: form.kind === 'new', redeem: st.rd, time: form.time, codes: st.codes, adds: st.adds, hair: st.hair, paid: form.paid, note: form.note });
-          TD.list.push(o.row); CU = null; close(); drawToday(); if (o.bindUrl) qrShow(o.row.name, o.bindUrl, Math.round(o.row.total / 100));
+          const o = await api('walkin', { name: wk ? '散客' : c ? c.name : form.name.trim(), phone: wk ? '' : c && c.key ? c.phone : form.phone, uid: c && c.bound ? c.key : '', noPts: wk, isNew: form.kind === 'new', redeem: st.rd, noFee: st.noFee, time: form.time, codes: st.codes, adds: st.adds, hair: st.hair, paid: form.paid, note: form.note });
+          TD.list.push(o.row); CU = null; close(); drawToday(); if (o.bindUrl) qrShow(o.row.name, o.bindUrl, ptsOf(o.row));
           synced('✅ 已登記現場客' + (o.locked ? '，已鎖住線上預約這段時間' : '') + (o.thanks === 'later' ? '，卡片明天 10:00 送出' : o.thanks ? '，已傳感謝卡 💜' : ''));
         } else {
-          const o = await api('checkout', { id: r.id, codes: st.codes, adds: st.adds, paid: form.paid, note: form.note });
+          const o = await api('checkout', { id: r.id, codes: st.codes, adds: st.adds, noFee: st.noFee, paid: form.paid, note: form.note });
           Object.assign(r, o.row); close(); drawToday(); if (after) after(); else synced('✅ 已儲存實收 $' + (r.paid || 0).toLocaleString());
         }
       } catch (e) { btn.disabled = false; btn.textContent = isNew ? CKB() : '儲存實收'; alertBox(e.message || e); }
