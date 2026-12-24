@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- v6.2.1 2026-12-24 現場客刪除、清除結帳按鈕防連按 -->
 <!-- v6.2 2026-12-23 客人申請補點（立牌）、待補點清單 -->
 <!-- v6.1 2026-12-23 集點兌換、實收確認、現場客選客人、QR 綁定、我的預約 ±30 分 -->
 <!-- v5.8.1 店長預約清單應收＋舊價 -->
@@ -1306,11 +1307,13 @@ function ckOpen(r, after) {
       } catch (e) { btn.disabled = false; btn.textContent = isNew ? CKB() : '儲存實收'; alertBox(e.message || e); }
     };
     if (q('ck-reset')) q('ck-reset').onclick = async () => {
-      try { const o = await api('checkout', { id: r.id, reset: true }); Object.assign(r, o.row); close(); drawToday(); synced('已清除結帳，回到原預約金額'); } catch (e) { alertBox(e.message || e); }
+      const btn = q('ck-reset'); if (btn.disabled) return; btn.disabled = true;   // v6.2.1 防連按
+      try { const o = await api('checkout', { id: r.id, reset: true }); Object.assign(r, o.row); close(); drawToday(); synced('已清除結帳，回到原預約金額'); } catch (e) { btn.disabled = false; alertBox(e.message || e); }
     };
     if (q('ck-del')) q('ck-del').onclick = async () => {
       if (!confirmInline(q('ck-del'))) return;
-      try { await api('checkout', { id: r.id, remove: true }); TD.list = TD.list.filter(x => x.id !== r.id); close(); drawToday(); synced('已刪除這筆現場客'); } catch (e) { alertBox(e.message || e); }
+      const btn = q('ck-del'); if (btn.disabled) return; btn.disabled = true; btn.textContent = '刪除中…';   // v6.2.1 防連按（12/12 連按送出 4 次）
+      try { await api('checkout', { id: r.id, remove: true }); TD.list = TD.list.filter(x => x.id !== r.id); close(); drawToday(); synced('已刪除這筆現場客'); } catch (e) { btn.disabled = false; btn.textContent = '再按一次確定刪除'; alertBox(e.message || e); }
     };
   };
   draw();
