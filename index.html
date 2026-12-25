@@ -6,7 +6,7 @@
 <!-- v6.2.1 2026-12-24 現場客刪除、清除結帳按鈕防連按 -->
 <!-- v6.2 2026-12-23 客人申請補點（立牌）、待補點清單 -->
 <!-- v6.1 2026-12-23 集點兌換、實收確認、現場客選客人、QR 綁定、我的預約 ±30 分 -->
-<!-- v6.3 2026-12-25 春節服務費、除夕營業時間、暫不開放月份 -->
+<!-- v6.3.1 2026-12-25 春節服務費說詞調整（v6.3 春節服務費、除夕營業時間、暫不開放月份） -->
 <!-- v5.8.1 店長預約清單應收＋舊價 -->
 <!-- v5.8 2026-12-13 今日清單應收＋舊價、店長加減時 -->
 <title>昆希剪髮線上預約</title>
@@ -707,7 +707,7 @@ async function loadSlots() {
     state.quote = o.quote;
     let h = '<h2>選時段</h2>'; const sp = specOf(state.date), fc = (C.settings || {}).fee, md0 = d => +d.slice(5, 7) + '/' + +d.slice(8);
     if (sp && !o.closed) h += '<p class="note">🕘 ' + md0(state.date) + ' 營業 ' + m2hm(sp.open) + '～' + m2hm(sp.close) + (hasChem(state.codes) ? '，染燙最晚 ' + m2hm(sp.chem) + ' 開始' : '') + '</p>';
-    if (!o.closed && total().fee) h += '<p class="note">🧧 ' + md0(fc.from) + '～' + md0(fc.to) + ' 剪髮或洗髮，每人加收春節服務費 $' + fc.amt + '（金額已含，不列入集點）</p>';
+    if (!o.closed && total().fee) h += '<p class="note">🧧 ' + md0(fc.from) + '～' + md0(fc.to) + ' 春節期間，剪髮、洗髮每人酌收服務費 $' + fc.amt + '，系統已自動計入金額，此費用不列入集點。</p>';
     if (o.closed) h += '<p class="muted">' + closedMsg(state.date) + '</p>';
     else if (!o.slots.length) h += '<p class="muted">這天已經約滿或時間不夠，請選其他日期</p>';
     else h += '<div class="slots">' + o.slots.map(t => '<div class="slot' + (state.time === t ? ' sel' : '') + '" data-t="' + t + '">' + t + '</div>').join('') + '</div>';
